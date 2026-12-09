@@ -5,9 +5,12 @@ run-name: Build GO Rotation app - ${{ github.sha }}
 # (gcsim engine compiled to WebAssembly), then:
 #  - an installable Android APK (Capacitor), uploaded as an artifact and,
 #    when started manually with "release", attached to a GitHub release
-#  - the same site on GitHub Pages (installable PWA on Android/iOS)
-#    when Pages is enabled with "GitHub Actions" as the source.
+#  - the same site pushed to the `gh-pages` branch (installable PWA on Android/iOS)
+#    once Settings -> Pages -> "Deploy from a branch" -> gh-pages / (root) is selected.
+# Runs on every push to master and on demand.
 on:
+  push:
+    branches: [master]
   workflow_dispatch:
     inputs:
       release:
@@ -15,14 +18,12 @@ on:
         type: boolean
         default: true
       pages:
-        description: 'Deploy the web app (PWA) to GitHub Pages'
+        description: 'Publish the web app (PWA) to the gh-pages branch'
         type: boolean
         default: true
 
 permissions:
   contents: write
-  pages: write
-  id-token: write
 
 concurrency:
   group: go-rotation-app
@@ -58,11 +59,16 @@ jobs:
         env:
           NX_DAEMON: false
           NX_URL_GITHUB_GO_CURRENT_VERSION: 'https://github.com/${{ github.repository }}/commit/${{ github.sha }}'
-      - name: Upload Pages artifact
-        if: ${{ inputs.pages }}
-        uses: actions/upload-pages-artifact@v3
-        with:
-          path: dist/apps/frontend
+      - name: Publish web app (PWA) to the gh-pages branch
+        if: ${{ github.event_name == 'push' || inputs.pages }}
+        run: |
+          rm -rf /tmp/site && cp -r dist/apps/frontend /tmp/site
+          cd /tmp/site
+          touch .nojekyll
+          git init -q -b gh-pages
+          git add -A
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -qm "web app ${{ github.sha }}"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" gh-pages
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -82,7 +88,7 @@ jobs:
           name: GO-Rotation-apk
           path: apk/*.apk
       - name: GitHub release with the APK
-        if: ${{ inputs.release }}
+        if: ${{ github.event_name == 'push' || inputs.release }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -91,13 +97,3 @@ jobs:
             --notes "Android APK (install on the phone, allow 'install unknown apps'). Built from ${{ github.sha }}." \
             --target "${{ github.sha }}"
 
-  pages:
-    if: ${{ inputs.pages }}
-    needs: build
-    runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
-    steps:
-      - id: deploy
-        uses: actions/deploy-pages@v4

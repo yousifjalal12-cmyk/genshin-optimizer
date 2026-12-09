@@ -16,9 +16,9 @@ installed from the browser and works offline after the first visit (the 43 MB gc
 `android/` is a Capacitor project that bundles `dist/apps/frontend` inside the app (fully offline).
 
 Build it with GitHub Actions: **Actions → "Build GO Rotation app" → Run workflow**.
-The workflow builds the gcsim WebAssembly engine, the frontend, the APK
-(artifact + a GitHub release with the `.apk`) and, optionally, deploys the PWA to GitHub Pages
-(Settings → Pages → Source: **GitHub Actions**).
+It also runs on every push to `master`. It builds the gcsim WebAssembly engine, the frontend,
+the APK (artifact + a GitHub release with the `.apk`) and publishes the PWA to the `gh-pages`
+branch (Settings → Pages → **Deploy from a branch** → `gh-pages` / `(root)`).
 
 Local build (needs JDK 21 + Android SDK 37):
 
