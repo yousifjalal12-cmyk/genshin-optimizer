@@ -73,7 +73,9 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - uses: android-actions/setup-android@v3
+      - uses: android-actions/setup-android@v4
+     with:
+       packages: 'platform-tools'
       - name: Build APK
         working-directory: apps/android-app
         run: |
