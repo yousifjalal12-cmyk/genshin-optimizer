@@ -5,6 +5,7 @@ import { initReactI18next } from 'react-i18next'
 
 // Probably a way to auto-populate this.
 export const languageCodeList = [
+  'ar',
   'chs',
   'cht',
   'de',

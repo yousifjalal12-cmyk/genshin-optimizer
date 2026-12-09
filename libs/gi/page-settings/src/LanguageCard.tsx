@@ -4,6 +4,7 @@ import { MenuItem } from '@mui/material'
 import { Trans, useTranslation } from 'react-i18next'
 
 const nativeLanguages = {
+  ar: 'العربية',
   chs: '简体中文',
   cht: '繁體中文',
   de: 'Deutsch',

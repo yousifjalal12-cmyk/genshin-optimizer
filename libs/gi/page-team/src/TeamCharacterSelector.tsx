@@ -40,7 +40,7 @@ export default function TeamCharacterSelector({
   tab?: string
   rotationSelected?: boolean
 }) {
-  const { t } = useTranslation('page_team')
+  const { t } = useTranslation(['page_team', 'page_team_rotation'])
   const navigate = useNavigate()
   const database = useDatabase()
 
@@ -180,7 +180,7 @@ export default function TeamCharacterSelector({
           icon={<TimelineIcon />}
           iconPosition="start"
           value={'rotation'}
-          label="Team DPS / Rotation"
+          label={t('page_team_rotation:tab')}
           onClick={() => navigate(`/teams/${teamId}/rotation`)}
           sx={{
             border: '1px solid rgba(255,255,255,0.3)',

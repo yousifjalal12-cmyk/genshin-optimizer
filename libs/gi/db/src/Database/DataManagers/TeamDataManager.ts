@@ -51,6 +51,8 @@ export interface Team {
   }
   loadoutData: Array<LoadoutDatum | undefined>
   lastEdit: number
+  /** Team DPS / Rotation tab document (shape owned by gi/page-team TeamRotation) */
+  rotation?: object
 }
 export type LoadoutExportSetting = {
   convertEquipped: boolean
@@ -94,6 +96,7 @@ export class TeamDataManager extends DataManager<
       conditional,
       loadoutData,
       lastEdit,
+      rotation,
     } = obj as Team
     if (typeof name !== 'string') name = this.newName()
     if (typeof description !== 'string') description = ''
@@ -203,6 +206,7 @@ export class TeamDataManager extends DataManager<
     }
 
     if (typeof lastEdit !== 'number') lastEdit = Date.now()
+    if (typeof rotation !== 'object' || rotation === null) rotation = undefined
 
     return {
       name,
@@ -211,6 +215,7 @@ export class TeamDataManager extends DataManager<
       conditional,
       loadoutData,
       lastEdit,
+      ...(rotation ? { rotation } : {}),
     }
   }
   new(value: Partial<Team> = {}): string {
@@ -238,6 +243,8 @@ export class TeamDataManager extends DataManager<
     const { loadoutData, ...rest } = team
     return {
       ...rest,
+      // rotation hits reference teamCharIds: keep the slot order so import can remap them
+      rotationSlots: loadoutData.map((ld) => ld?.teamCharId ?? null),
       loadoutData: loadoutData.map(
         (loadoutData, i) =>
           loadoutData?.teamCharId &&
@@ -249,18 +256,33 @@ export class TeamDataManager extends DataManager<
     }
   }
   import(data: object): string {
-    const { loadoutData, ...rest } = data as Team & { loadoutData: object[] }
+    const { loadoutData, rotationSlots, rotation, ...rest } = data as Team & {
+      loadoutData: object[]
+      rotationSlots?: (string | null)[]
+    }
     const id = this.generateKey()
+    const newLoadoutData = loadoutData.map(
+      (obj) =>
+        obj && {
+          teamCharId: this.database.teamChars.import(obj),
+        }
+    )
+    // remap rotation teamCharIds (old id -> new id by slot)
+    let newRotation: object | undefined = rotation
+    if (rotation && Array.isArray(rotationSlots)) {
+      let json = JSON.stringify(rotation)
+      rotationSlots.forEach((oldId, i) => {
+        const newId = newLoadoutData[i]?.teamCharId
+        if (oldId && newId) json = json.split(`"${oldId}"`).join(`"${newId}"`)
+      })
+      newRotation = JSON.parse(json)
+    }
     if (
       !this.set(id, {
         ...rest,
         name: `${rest.name ?? ''} (Imported)`,
-        loadoutData: loadoutData.map(
-          (obj) =>
-            obj && {
-              teamCharId: this.database.teamChars.import(obj),
-            }
-        ),
+        loadoutData: newLoadoutData,
+        ...(newRotation ? { rotation: newRotation } : {}),
       } as Team)
     )
       return ''

@@ -1,5 +1,5 @@
 import { Box, Typography } from '@mui/material'
-import { useMemo, useState } from 'react'
+import { type ReactNode, useState } from 'react'
 import type { Ele } from './aura'
 import type { RotationResult } from './calc'
 
@@ -28,7 +28,20 @@ interface Props {
   colors: string[]
 }
 
-export function Timeline({ result, names, colors }: Props) {
+export interface BuffLane {
+  key: string
+  label: ReactNode
+  spans: { start: number; end: number; auto: boolean; value: string }[]
+}
+
+export function Timeline({
+  result,
+  names,
+  colors,
+  lanes = [],
+  hoverHint,
+  lanesTitle,
+}: Props & { lanes?: BuffLane[]; hoverHint: string; lanesTitle: string }) {
   const [hover, setHover] = useState<string>('')
   const W = 1000
   const padL = 110
@@ -47,7 +60,7 @@ export function Timeline({ result, names, colors }: Props) {
   return (
     <Box>
       <Typography variant="caption" sx={{ minHeight: 20, display: 'block' }}>
-        {hover || 'مرّر الماوس على ضربة لرؤية التفاصيل'}
+        {hover || hoverHint}
       </Typography>
       <svg viewBox={`0 0 ${W} ${H}`} width="100%" style={{ display: 'block' }}>
         {Array.from({ length: Math.floor(L) + 1 }, (_, t) => (
@@ -111,6 +124,7 @@ export function Timeline({ result, names, colors }: Props) {
               .map((h, k) => {
                 const hh = 5 + (h.dmg / maxHit) * (laneH - 12)
                 return (
+                  // biome-ignore lint/a11y/noStaticElementInteractions: hover only updates the caption above the chart
                   <rect
                     key={k}
                     x={x(h.t) - 1.5}
@@ -129,6 +143,67 @@ export function Timeline({ result, names, colors }: Props) {
           </g>
         ))}
       </svg>
+      {lanes.length > 0 && (
+        <Box sx={{ mt: 1 }}>
+          <Typography variant="caption" sx={{ opacity: 0.7 }}>
+            {lanesTitle}
+          </Typography>
+          {lanes.map((lane) => (
+            <Box
+              key={lane.key}
+              sx={{
+                display: 'flex',
+                alignItems: 'center',
+                height: 18,
+                fontSize: 11,
+              }}
+            >
+              <Box
+                sx={{
+                  width: `${(padL / W) * 100}%`,
+                  pr: 1,
+                  overflow: 'hidden',
+                  whiteSpace: 'nowrap',
+                  textOverflow: 'ellipsis',
+                  opacity: 0.8,
+                }}
+              >
+                {lane.label}
+              </Box>
+              <Box
+                sx={{
+                  position: 'relative',
+                  width: `${((W - padL - padR) / W) * 100}%`,
+                  height: 12,
+                }}
+              >
+                {lane.spans.map((sp, k) => (
+                  <Box
+                    // biome-ignore lint/suspicious/noArrayIndexKey: spans have no id
+                    key={k}
+                    title={`${fmt(sp.start, 2)}s – ${fmt(sp.end, 2)}s · ${sp.value}`}
+                    onMouseEnter={() =>
+                      setHover(
+                        `${fmt(sp.start, 2)}s – ${fmt(sp.end, 2)}s · ${sp.value}`
+                      )
+                    }
+                    sx={{
+                      position: 'absolute',
+                      left: `${(Math.max(0, sp.start) / L) * 100}%`,
+                      width: `${(Math.max(0.05, Math.min(sp.end, L) - Math.max(0, sp.start)) / L) * 100}%`,
+                      height: '100%',
+                      borderRadius: 1,
+                      bgcolor: sp.auto
+                        ? 'rgba(51,140,237,0.55)'
+                        : 'rgba(210,142,5,0.6)',
+                    }}
+                  />
+                ))}
+              </Box>
+            </Box>
+          ))}
+        </Box>
+      )}
     </Box>
   )
 }
@@ -147,25 +222,21 @@ export function EnergyChart({ result, names, colors }: Props) {
   )
   const x = (t: number) => padL + (t / L) * (W - padL - padR)
   const y = (f: number) => padT + (1 - Math.min(1, f)) * (H - padT - padB)
-  const paths = useMemo(
-    () =>
-      result.energy.map((e) => {
-        let d = ''
-        let prev: number | null = null
-        for (const p of e.series) {
-          const f = p.e / e.cost
-          d +=
-            prev === null
-              ? `M${x(p.t)},${y(f)}`
-              : ` L${x(p.t)},${y(prev)} L${x(p.t)},${y(f)}`
-          prev = f
-        }
-        if (prev !== null) d += ` L${x(L)},${y(prev)}`
-        return d
-      }),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [result]
-  )
+  // cheap to recompute: no memo needed
+  const paths = result.energy.map((e) => {
+    let d = ''
+    let prev: number | null = null
+    for (const p of e.series) {
+      const f = p.e / e.cost
+      d +=
+        prev === null
+          ? `M${x(p.t)},${y(f)}`
+          : ` L${x(p.t)},${y(prev)} L${x(p.t)},${y(f)}`
+      prev = f
+    }
+    if (prev !== null) d += ` L${x(L)},${y(prev)}`
+    return d
+  })
   const valueAt = (s: { t: number; e: number }[], t: number) => {
     let v = s[0]?.e ?? 0
     for (const p of s) {
