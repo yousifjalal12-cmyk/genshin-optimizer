@@ -1,0 +1,103 @@
+name: Build GO Rotation app (Android APK + web)
+run-name: Build GO Rotation app - ${{ github.sha }}
+
+# Builds the Genshin Optimizer frontend with the Team DPS / Rotation tab
+# (gcsim engine compiled to WebAssembly), then:
+#  - an installable Android APK (Capacitor), uploaded as an artifact and,
+#    when started manually with "release", attached to a GitHub release
+#  - the same site on GitHub Pages (installable PWA on Android/iOS)
+#    when Pages is enabled with "GitHub Actions" as the source.
+on:
+  workflow_dispatch:
+    inputs:
+      release:
+        description: 'Publish the APK as a GitHub release'
+        type: boolean
+        default: true
+      pages:
+        description: 'Deploy the web app (PWA) to GitHub Pages'
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: go-rotation-app
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: '.nvmrc'
+          cache: 'yarn'
+      - name: Yarn install
+        run: yarn install --immutable
+      - uses: actions/setup-go@v5
+        with:
+          go-version: 'stable'
+          cache: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Build gcsim engine (WebAssembly) from the pinned commit
+        env:
+          GOTOOLCHAIN: auto
+        run: |
+          pip install pyyaml
+          libs/gi/page-team/scripts-build-gcsim.sh
+      - name: Build frontend
+        run: yarn run nx run frontend:build:production
+        env:
+          NX_DAEMON: false
+          NX_URL_GITHUB_GO_CURRENT_VERSION: 'https://github.com/${{ github.repository }}/commit/${{ github.sha }}'
+      - name: Upload Pages artifact
+        if: ${{ inputs.pages }}
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist/apps/frontend
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+      - name: Build APK
+        working-directory: apps/android-app
+        run: |
+          npm ci
+          npx cap sync android
+          cd android
+          ./gradlew --no-daemon assembleDebug
+          mkdir -p ../../../apk
+          cp app/build/outputs/apk/debug/app-debug.apk ../../../apk/GO-Rotation-${{ github.run_number }}.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GO-Rotation-apk
+          path: apk/*.apk
+      - name: GitHub release with the APK
+        if: ${{ inputs.release }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "app-${{ github.run_number }}" apk/*.apk \
+            --title "GO Rotation app #${{ github.run_number }}" \
+            --notes "Android APK (install on the phone, allow 'install unknown apps'). Built from ${{ github.sha }}." \
+            --target "${{ github.sha }}"
+
+  pages:
+    if: ${{ inputs.pages }}
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v4

@@ -19,7 +19,7 @@ if [ ! -d "$WORK/.git" ]; then
 fi
 git -C "$WORK" fetch --depth 1 origin "$COMMIT"
 git -C "$WORK" checkout --quiet "$COMMIT"
-(cd "$WORK/cmd/wasm" && GOOS=js GOARCH=wasm go build -trimpath -o "$HERE/assets/gcsim/main.wasm" .)
+(cd "$WORK/cmd/wasm" && GOOS=js GOARCH=wasm go build -trimpath -ldflags="-s -w" -o "$HERE/assets/gcsim/main.wasm" .)
 cp "$(go env GOROOT)/lib/wasm/wasm_exec.js" "$HERE/assets/gcsim/wasm_exec.js"
 python3 "$HERE/src/TeamRotation/gcsim/generateCatalog.py" "$WORK" > "$HERE/src/TeamRotation/gcsim/gcsimCatalog.json"
 echo "$COMMIT" > "$HERE/GCSIM_COMMIT"

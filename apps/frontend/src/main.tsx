@@ -36,3 +36,12 @@ function handleStorage(this: Window, event: StorageEvent) {
   )
 }
 window.addEventListener('storage', handleStorage)
+
+// Installable app (PWA): offline cache, production builds only
+if (!isDev && 'serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./sw.js').catch((e) => {
+      console.warn('service worker registration failed', e)
+    })
+  })
+}

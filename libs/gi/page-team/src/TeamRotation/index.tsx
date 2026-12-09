@@ -419,8 +419,23 @@ function SettingsCard({
 
 // ---------------------------------------------------------------------------
 
+const ACTION_ORDER: GcAction[] = [
+  'skill',
+  'burst',
+  'attack',
+  'charge',
+  'aim',
+  'high_plunge',
+  'low_plunge',
+]
 function actionsOf(m: GcMember): GcAction[] {
-  const acts = (m.info?.actions ?? []) as GcAction[]
+  const acts = ((m.info?.actions ?? []) as GcAction[])
+    .slice()
+    .sort(
+      (a, b) =>
+        ((ACTION_ORDER.indexOf(a) + 99) % 99) -
+        ((ACTION_ORDER.indexOf(b) + 99) % 99)
+    )
   return [...acts.filter((a) => !BASE_ACTIONS.includes(a)), ...BASE_ACTIONS]
 }
 
@@ -842,7 +857,7 @@ function StatsCard({ s, team }: { s: GcStats; team: GcTeam }) {
             key={m.teamCharId}
             sx={{
               display: 'grid',
-              gridTemplateColumns: '190px 1fr 210px',
+              gridTemplateColumns: { xs: '1fr', sm: '190px 1fr 210px' },
               alignItems: 'center',
               gap: 1,
             }}
