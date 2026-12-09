@@ -55,6 +55,9 @@ export function gcsimCharKey(key: CharacterKey, gender: GenderKey) {
 }
 
 const ASC_MAX = [20, 40, 50, 60, 70, 80, 90]
+/** gcsim needs max level >= level; levels above 90 (up to 100) have no further ascension */
+const maxLevelOf = (level: number, ascension: number) =>
+  Math.max(level, ASC_MAX[ascension] ?? 90)
 
 /** GO artifact stat key -> gcsim stat key (gcsim pkg/gcs/ast/keys.go StatKeys) */
 const STAT_MAP: Record<string, string> = {
@@ -127,7 +130,7 @@ export function goTeamToGcsim(
       m.problems.push(`${key} is not in the database`)
       continue
     }
-    const maxLvl = ASC_MAX[char.ascension] ?? 90
+    const maxLvl = maxLevelOf(char.level, char.ascension)
     lines.push(
       `${gc} char lvl=${char.level}/${maxLvl} cons=${char.constellation} talent=${char.talent.auto},${char.talent.skill},${char.talent.burst};`
     )
@@ -136,7 +139,7 @@ export function goTeamToGcsim(
     if (!GC_CATALOG.weapons.includes(wk))
       m.problems.push(`gcsim does not implement weapon ${w.key}`)
     lines.push(
-      `${gc} add weapon="${wk}" refine=${w.refinement} lvl=${w.level}/${ASC_MAX[w.ascension] ?? 90};`
+      `${gc} add weapon="${wk}" refine=${w.refinement} lvl=${w.level}/${maxLevelOf(w.level, w.ascension)};`
     )
 
     const ui = uiOf(key)
