@@ -66,7 +66,7 @@ for cfg in sorted(glob.glob(os.path.join(root, 'internal/characters/**/config.ym
             continue
         with open(g) as f:
             src += f.read() + '\n'
-    implemented = sorted({METHODS[m] for m in re.findall(r'func \(c \*(?:char|Traveler)\) (\w+)\(p map\[string\]int\)', src) if m in METHODS})
+    implemented = sorted({METHODS[m] for m in re.findall(r'func \(\w+ \*\w+\) (\w+)\(\w+ map\[string\]int\)', src) if m in METHODS})
     params = {}
     m = re.search(r'paramsFor := map\[action\.Action\]\[\]string\{(.*?)\n\t\}', src, re.S)
     if m:
