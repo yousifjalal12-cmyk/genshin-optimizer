@@ -14,6 +14,7 @@ import BorderColorIcon from '@mui/icons-material/BorderColor'
 import CloseIcon from '@mui/icons-material/Close'
 import GroupsIcon from '@mui/icons-material/Groups'
 import PersonIcon from '@mui/icons-material/Person'
+import TimelineIcon from '@mui/icons-material/Timeline'
 import {
   Box,
   Button,
@@ -32,10 +33,12 @@ export default function TeamCharacterSelector({
   teamId,
   characterKey,
   tab = '',
+  rotationSelected = false,
 }: {
   teamId: string
   characterKey?: CharacterKey
   tab?: string
+  rotationSelected?: boolean
 }) {
   const { t } = useTranslation('page_team')
   const navigate = useNavigate()
@@ -154,7 +157,7 @@ export default function TeamCharacterSelector({
       </BootstrapTooltip>
       <Tabs
         variant="fullWidth"
-        value={characterKey ?? 'team'}
+        value={rotationSelected ? 'rotation' : (characterKey ?? 'team')}
         sx={{
           minHeight: 0,
           '& .MuiTab-root': {
@@ -169,6 +172,16 @@ export default function TeamCharacterSelector({
           value={'team'}
           label={t('teamSettings.tab.team')}
           onClick={() => navigate(`/teams/${teamId}/`)}
+          sx={{
+            border: '1px solid rgba(255,255,255,0.3)',
+          }}
+        />
+        <Tab
+          icon={<TimelineIcon />}
+          iconPosition="start"
+          value={'rotation'}
+          label="Team DPS / Rotation"
+          onClick={() => navigate(`/teams/${teamId}/rotation`)}
           sx={{
             border: '1px solid rgba(255,255,255,0.3)',
           }}

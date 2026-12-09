@@ -175,7 +175,9 @@ export function getTeamData(
   // OverrideArt/overrideWeapon is only applied to the teamchar of activeTeamCharId
   overrideArt?: ICachedArtifact[] | Data,
   overrideWeapon?: ICachedWeapon,
-  overrideChar?: Omit<ICharacter, 'key'>
+  overrideChar?: Omit<ICharacter, 'key'>,
+  /** Lets callers (e.g. the team rotation calculator) tweak each member's CharInfo (reaction, conditionals…) */
+  charInfoOverride?: (teamCharId: string, charInfo: CharInfo) => CharInfo
 ): TeamDataBundle | undefined {
   if (!teamId) return undefined
   const team = database.teams.get(teamId)
@@ -229,26 +231,27 @@ export function getTeamData(
         return 0
       })()
 
+      const charInfo: CharInfo = {
+        key: characterKey,
+        level,
+        constellation,
+        ascension,
+        talent,
+
+        infusionAura,
+        customMultiTargets,
+        conditional: { ...conditional, ...teamConditional },
+        bonusStats,
+
+        enemyOverride,
+        hitMode,
+        reaction,
+      }
       return getCharDataBundle(
         database,
         isActiveTeamChar, // only true for the "main character"?
         mainLevel,
-        {
-          key: characterKey,
-          level,
-          constellation,
-          ascension,
-          talent,
-
-          infusionAura,
-          customMultiTargets,
-          conditional: { ...conditional, ...teamConditional },
-          bonusStats,
-
-          enemyOverride,
-          hitMode,
-          reaction,
-        },
+        charInfoOverride ? charInfoOverride(teamCharId, charInfo) : charInfo,
         weapon,
         arts
       )

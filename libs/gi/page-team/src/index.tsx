@@ -49,6 +49,7 @@ import type { BuildTcContexObj, SetBuildTcAction } from './BuildTcContext'
 import { BuildTcContext } from './BuildTcContext'
 import Content from './CharacterDisplay/Content'
 import TeamCharacterSelector from './TeamCharacterSelector'
+import TeamRotation from './TeamRotation'
 import TeamSetting from './TeamSetting'
 
 export default function PageTeam() {
@@ -81,6 +82,7 @@ export default function PageTeam() {
   )
 }
 
+export const ROTATION_TAB = 'rotation'
 const fallback = <Skeleton variant="rectangular" width="100%" height={1000} />
 // Stored per teamCharId
 const chartDataAll: Record<string, ChartData> = {}
@@ -120,9 +122,11 @@ function Page({ teamId }: { teamId: string }) {
   useEffect(() => {
     window.scrollTo({ top: 0 })
   }, [])
+  // team-level "rotation" tab (Team DPS calculator)
+  const isRotation = characterKeyRaw === ROTATION_TAB
   useEffect(() => {
-    if (!loadoutDatum) navigate('', { replace: true })
-  }, [loadoutDatum, navigate])
+    if (!loadoutDatum && !isRotation) navigate('', { replace: true })
+  }, [loadoutDatum, navigate, isRotation])
 
   const teamCharId = loadoutDatum?.teamCharId
   const characterKey = database.teamChars.get(teamCharId)?.key
@@ -190,6 +194,7 @@ function Page({ teamId }: { teamId: string }) {
           teamId={teamId}
           characterKey={characterKey}
           tab={tab}
+          rotationSelected={isRotation}
         />
         <Box
           sx={(theme) => {
@@ -204,7 +209,11 @@ function Page({ teamId }: { teamId: string }) {
             }
           }}
         >
-          {teamCharacterContextValue ? (
+          {isRotation ? (
+            <Box sx={{ p: 1 }}>
+              <TeamRotation teamId={teamId} />
+            </Box>
+          ) : teamCharacterContextValue ? (
             dataContextValue ? (
               <TeamCharacterContext.Provider value={teamCharacterContextValue}>
                 <DataContext.Provider value={dataContextValue}>
