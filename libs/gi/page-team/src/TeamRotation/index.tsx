@@ -48,7 +48,14 @@ import {
   useState,
 } from 'react'
 import { useTranslation } from 'react-i18next'
-import { EnergyChart, fmt, SLOT_COLORS, sec, Timeline } from './Charts'
+import {
+  AuraChart,
+  EnergyChart,
+  fmt,
+  SLOT_COLORS,
+  sec,
+  Timeline,
+} from './Charts'
 import { gcsimRun, gcsimSample } from './gcsim/client'
 import {
   buildConfig,
@@ -1120,6 +1127,7 @@ function SampleCard({
           <Tab label={t('sample.tab.buffs')} />
           <Tab label={t('sample.tab.actions')} />
           <Tab label={t('sample.tab.hits')} />
+          <Tab label={t('sample.tab.aura')} />
         </Tabs>
         {tab === 0 && (
           <Timeline
@@ -1255,6 +1263,7 @@ function SampleCard({
             </Table>
           </TableContainer>
         )}
+        {tab === 5 && <AuraTab s={s} range={range} />}
       </CardContent>
     </CardThemed>
   )
@@ -1324,5 +1333,102 @@ function BuffTable({ s, range }: { s: ParsedSample; range: [number, number] }) {
         </TableBody>
       </Table>
     </TableContainer>
+  )
+}
+
+function AuraTab({ s, range }: { s: ParsedSample; range: [number, number] }) {
+  const { t } = useTranslation(NS)
+  const [f0, f1] = range
+  const fmtAura = (a: Record<string, number>) =>
+    Object.entries(a)
+      .map(([k, v]) => `${k} ${fmt(v / 25, 2)}U`)
+      .join(' · ') || '—'
+  // which aura the hit reacted with = the aura modifiers gcsim reduced on this application
+  const REACTION: Record<string, string> = {
+    'pyro>hydro': 'vaporize',
+    'hydro>pyro': 'vaporize',
+    'pyro>cryo': 'melt',
+    'cryo>pyro': 'melt',
+    'pyro>frozen': 'melt',
+    'electro>pyro': 'overload',
+    'pyro>electro': 'overload',
+    'electro>cryo': 'superconduct',
+    'cryo>electro': 'superconduct',
+    'electro>frozen': 'superconduct',
+    'electro>hydro': 'electrocharged',
+    'hydro>electro': 'electrocharged',
+    'hydro>cryo': 'freeze',
+    'cryo>hydro': 'freeze',
+    'dendro>hydro': 'bloom',
+    'hydro>dendro': 'bloom',
+    'dendro>pyro': 'burning',
+    'pyro>dendro': 'burning',
+    'electro>dendro': 'quicken',
+    'dendro>electro': 'quicken',
+    'electro>quicken': 'aggravate',
+    'dendro>quicken': 'spread',
+  }
+  const reactions = (a: ParsedSample['applications'][number]) =>
+    Object.entries(a.before)
+      .filter(([k, v]) => v - (a.after[k] ?? 0) > 0.01)
+      .map(([k, v]) => {
+        const name =
+          REACTION[`${a.ele}>${k}`] ??
+          (a.ele === 'anemo'
+            ? `swirl-${k}`
+            : a.ele === 'geo'
+              ? `crystallize-${k}`
+              : k)
+        return `${name} (−${fmt((v - (a.after[k] ?? 0)) / 25, 2)}U ${k})`
+      })
+      .join(' · ')
+  const apps = s.applications.filter((a) => a.frame >= f0 && a.frame < f1)
+  return (
+    <Box>
+      <Typography
+        variant="caption"
+        sx={{ display: 'block', opacity: 0.75, mb: 1 }}
+      >
+        {t('sample.aura.hint')}
+      </Typography>
+      <AuraChart s={s} range={range} />
+      <TableContainer sx={{ maxHeight: 480, mt: 1 }}>
+        <Table size="small" stickyHeader>
+          <TableHead>
+            <TableRow>
+              {[
+                'time',
+                'char',
+                'abil',
+                'applied',
+                'before',
+                'after',
+                'reaction',
+              ].map((k) => (
+                <TableCell key={k}>{t(`sample.aura.${k}`)}</TableCell>
+              ))}
+            </TableRow>
+          </TableHead>
+          <TableBody>
+            {apps.map((a, k) => (
+              // biome-ignore lint/suspicious/noArrayIndexKey: applications have no id
+              <TableRow key={`${a.frame}-${k}`}>
+                <TableCell>{fmt(sec(a.frame), 2)}s</TableCell>
+                <TableCell sx={{ color: SLOT_COLORS[a.member] }}>
+                  {s.team[a.member] ?? '—'}
+                </TableCell>
+                <TableCell>{a.abil}</TableCell>
+                <TableCell>
+                  {a.ele} {fmt(a.dur / 25, 2)}U
+                </TableCell>
+                <TableCell>{fmtAura(a.before)}</TableCell>
+                <TableCell>{fmtAura(a.after)}</TableCell>
+                <TableCell>{reactions(a)}</TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </TableContainer>
+    </Box>
   )
 }

@@ -456,3 +456,127 @@ export function EnergyChart({
     </Box>
   )
 }
+
+/** enemy aura durability over time (gcsim gauge units: 25 = 1U); decay between hits is linear in gcsim */
+export function AuraChart({
+  s,
+  range,
+}: {
+  s: ParsedSample
+  range: [number, number]
+}) {
+  const [f0, f1] = range
+  const W = 1000
+  const H = 200
+  const padL = 46
+  const padR = 90
+  const padT = 10
+  const padB = 24
+  const span = Math.max(1, f1 - f0)
+  const apps = s.applications.filter((a) => a.frame >= f0 && a.frame <= f1)
+  const keys = [
+    ...new Set(
+      apps.flatMap((a) => [...Object.keys(a.before), ...Object.keys(a.after)])
+    ),
+  ]
+  const maxU = Math.max(
+    1,
+    ...apps
+      .flatMap((a) => [...Object.values(a.before), ...Object.values(a.after)])
+      .map((v) => v / 25)
+  )
+  const x = (f: number) => padL + ((f - f0) / span) * (W - padL - padR)
+  const y = (u: number) => padT + (1 - u / maxU) * (H - padT - padB)
+  const color = (k: string) =>
+    ELE_COLOR[k] ??
+    (k === 'quicken'
+      ? '#4ade80'
+      : k === 'frozen'
+        ? '#bfe8ff'
+        : k.startsWith('burning')
+          ? '#ff5a36'
+          : '#bbb')
+  const path = (k: string) => {
+    let d = ''
+    for (const a of apps) {
+      const b = (a.before[k] ?? 0) / 25
+      const af = (a.after[k] ?? 0) / 25
+      d += `${d ? ' L' : 'M'}${x(a.frame)},${y(b)} L${x(a.frame)},${y(af)}`
+    }
+    return d
+  }
+  return (
+    <Box>
+      <Box
+        sx={{
+          display: 'flex',
+          gap: 2,
+          flexWrap: 'wrap',
+          fontSize: 12,
+          mb: 0.5,
+        }}
+      >
+        {keys.map((k) => (
+          <span key={k}>
+            <span
+              style={{
+                display: 'inline-block',
+                width: 12,
+                height: 3,
+                background: color(k),
+                marginInlineEnd: 4,
+                verticalAlign: 'middle',
+              }}
+            />
+            {k}
+          </span>
+        ))}
+      </Box>
+      <svg viewBox={`0 0 ${W} ${H}`} width="100%" style={{ display: 'block' }}>
+        <title>aura</title>
+        {[0, 0.5, 1].map((v) => (
+          <g key={v}>
+            <line
+              x1={padL}
+              x2={W - padR}
+              y1={y(v * maxU)}
+              y2={y(v * maxU)}
+              stroke="#ffffff14"
+            />
+            <text
+              x={padL - 6}
+              y={y(v * maxU)}
+              fill="#999"
+              fontSize={11}
+              textAnchor="end"
+              dominantBaseline="middle"
+            >
+              {fmt(v * maxU, 1)}U
+            </text>
+          </g>
+        ))}
+        {keys.map((k) => (
+          <path
+            key={k}
+            d={path(k)}
+            fill="none"
+            stroke={color(k)}
+            strokeWidth={2}
+          />
+        ))}
+        {apps.map((a, i) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: several applications can share a frame
+          <circle
+            key={`${a.frame}-${i}`}
+            cx={x(a.frame)}
+            cy={H - padB + 6}
+            r={2.5}
+            fill={color(a.ele)}
+          >
+            <title>{`${fmt(sec(a.frame), 2)}s ${s.team[a.member] ?? ''} ${a.abil}: ${a.ele} ${fmt(a.dur / 25, 2)}U`}</title>
+          </circle>
+        ))}
+      </svg>
+    </Box>
+  )
+}

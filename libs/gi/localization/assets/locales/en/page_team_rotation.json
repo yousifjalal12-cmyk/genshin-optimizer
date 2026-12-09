@@ -100,7 +100,8 @@
       "energy": "Energy",
       "buffs": "Buffs",
       "actions": "Actions & frames",
-      "hits": "Hits"
+      "hits": "Hits",
+      "aura": "Aura & gauge"
     },
     "act": {
       "start": "Start",
@@ -126,6 +127,16 @@
       "refreshed": "Refreshes/stacks",
       "uptime": "Uptime",
       "global": "Team/enemy"
+    },
+    "aura": {
+      "hint": "Every element application on the enemy from gcsim's log: the gauge applied (25 durability = 1U, after ICD), the enemy's aura before and after (reaction consumption, refresh, coexistence such as Electro-Charged), decaying linearly between hits. gcsim's gauge model: aura = 0.8 × applied, duration 6×dur+420 frames (2.5U+7s); reactions consume e.g. reverse vaporize/melt ×0.5, forward ×2, overload/superconduct ×1, swirl ×0.5.",
+      "time": "Time",
+      "char": "Character",
+      "abil": "Ability",
+      "applied": "Applied",
+      "before": "Aura before",
+      "after": "Aura after",
+      "reaction": "Reaction (aura consumed)"
     }
   }
 }

@@ -59,6 +59,19 @@ export interface BurstCast {
   energy: number
   max: number
 }
+/** an element application on the enemy (gcsim enemy/attack.go "application" log) */
+export interface Application {
+  member: number
+  frame: number
+  abil: string
+  ele: string
+  /** gcsim durability units: 25 = 1U */
+  dur: number
+  target: string
+  /** aura modifiers (element -> durability) before and after the hit */
+  before: Record<string, number>
+  after: Record<string, number>
+}
 export interface NotReady {
   member: number
   frame: number
@@ -77,7 +90,19 @@ export interface ParsedSample {
   maxEnergy: number[]
   bursts: BurstCast[]
   notReady: NotReady[]
+  applications: Application[]
   loops: number[]
+}
+
+/** parses gcsim ActiveAuraString() entries like "pyro: 20.000" */
+function auras(v: unknown): Record<string, number> {
+  const out: Record<string, number> = {}
+  if (!Array.isArray(v)) return out
+  for (const e of v) {
+    const m = /^\s*([^:]+):\s*([-\d.]+)/.exec(String(e))
+    if (m) out[m[1].trim()] = Number(m[2])
+  }
+  return out
 }
 
 const num = (v: unknown) => (typeof v === 'number' ? v : Number(v) || 0)
@@ -102,6 +127,7 @@ export function parseSample(raw: string): ParsedSample {
   const bursts: BurstCast[] = []
   const notReady: NotReady[] = []
   const loops: number[] = []
+  const applications: Application[] = []
   let pendingLoop = false
 
   for (const l of logs) {
@@ -130,6 +156,19 @@ export function parseSample(raw: string): ParsedSample {
         }
         break
       }
+      case 'element':
+        if (l.msg === 'application')
+          applications.push({
+            member: ci,
+            frame: l.frame,
+            abil: str(d['abil']),
+            ele: str(d['applied_ele']),
+            dur: num(d['dur']),
+            target: str(d['target']),
+            before: auras(d['existing']),
+            after: auras(d['after']),
+          })
+        break
       case 'user':
         if (l.msg.includes(LOOP_MARK)) pendingLoop = true
         break
@@ -208,6 +247,7 @@ export function parseSample(raw: string): ParsedSample {
     maxEnergy,
     bursts,
     notReady,
+    applications,
     loops,
   }
 }
