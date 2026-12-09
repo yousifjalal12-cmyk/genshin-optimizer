@@ -65,8 +65,11 @@ jobs:
           rm -rf /tmp/site && cp -r dist/apps/frontend /tmp/site
           cd /tmp/site
           touch .nojekyll
+          # a stray .gitignore (e.g. assets/gcsim) must not hide built files such as main.wasm
+          find . -name .gitignore -delete
+          test -f assets/gcsim/main.wasm && test -f assets/gcsim/wasm_exec.js
           git init -q -b gh-pages
-          git add -A
+          git add -A -f
           git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -qm "web app ${{ github.sha }}"
           git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" gh-pages
       - uses: actions/setup-java@v5

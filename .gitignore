@@ -71,3 +71,6 @@ vitest.config.*.timestamp*
 
 .nx/polygraph
 .nx/self-healing.gcsim-src/
+# gcsim engine build output (libs/gi/page-team/scripts-build-gcsim.sh)
+libs/gi/page-team/assets/gcsim/main.wasm
+libs/gi/page-team/assets/gcsim/wasm_exec.js
