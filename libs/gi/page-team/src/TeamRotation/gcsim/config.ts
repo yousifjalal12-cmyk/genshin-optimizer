@@ -1,0 +1,233 @@
+/**
+ * Converts the GO team (characters, builds, weapons, artifacts, enemy) into a
+ * gcsim configuration (https://docs.gcsim.app). Key names follow gcsim's
+ * own GOOD importer: GO keys lower-cased without punctuation.
+ */
+import type { CharacterKey, GenderKey } from '@genshin-optimizer/gi/consts'
+import { allArtifactSetKeys } from '@genshin-optimizer/gi/consts'
+import type { ArtCharDatabase } from '@genshin-optimizer/gi/db'
+import { getCharEle } from '@genshin-optimizer/gi/stats'
+import type { UIData } from '@genshin-optimizer/gi/uidata'
+import { input } from '@genshin-optimizer/gi/wr'
+import type { RotationDoc, RotStep } from '../types'
+import catalog from './gcsimCatalog.json'
+
+export interface GcCharInfo {
+  shortcuts: string[]
+  actions: string[]
+  params: Record<string, string[]>
+  abilities: Record<
+    string,
+    { note: string | null; params: Record<string, string> }
+  >
+  frameSources: {
+    count?: string
+    count_credit?: string
+    video?: string
+    video_credit?: string
+  }[]
+}
+export const GC_CATALOG = catalog as unknown as {
+  source: string
+  commit: string
+  characters: Record<string, GcCharInfo>
+  weapons: string[]
+  sets: string[]
+}
+
+export interface GcMember {
+  teamCharId: string
+  key: CharacterKey
+  /** gcsim character key */
+  gc: string
+  info?: GcCharInfo
+  problems: string[]
+}
+
+const norm = (k: string) => k.replace(/[^0-9a-z]/gi, '').toLowerCase()
+
+export function gcsimCharKey(key: CharacterKey, gender: GenderKey) {
+  if (key.startsWith('Traveler')) {
+    const ele = getCharEle(key)
+    return `${gender === 'F' ? 'lumine' : 'aether'}${ele}`
+  }
+  return norm(key)
+}
+
+const ASC_MAX = [20, 40, 50, 60, 70, 80, 90]
+
+/** GO artifact stat key -> gcsim stat key (gcsim pkg/gcs/ast/keys.go StatKeys) */
+const STAT_MAP: Record<string, string> = {
+  hp: 'hp',
+  hp_: 'hp%',
+  atk: 'atk',
+  atk_: 'atk%',
+  def: 'def',
+  def_: 'def%',
+  eleMas: 'em',
+  enerRech_: 'er',
+  critRate_: 'cr',
+  critDMG_: 'cd',
+  heal_: 'heal',
+  physical_dmg_: 'phys%',
+  anemo_dmg_: 'anemo%',
+  geo_dmg_: 'geo%',
+  electro_dmg_: 'electro%',
+  hydro_dmg_: 'hydro%',
+  pyro_dmg_: 'pyro%',
+  cryo_dmg_: 'cryo%',
+  dendro_dmg_: 'dendro%',
+}
+
+const fmtNum = (v: number) => Number(v.toFixed(6)).toString()
+
+export interface GcTeam {
+  members: GcMember[]
+  /** character + weapon + set + stats lines */
+  charLines: string
+  targetLine: string
+  problems: string[]
+}
+
+export function goTeamToGcsim(
+  database: ArtCharDatabase,
+  teamId: string,
+  gender: GenderKey,
+  uiOf: (key: CharacterKey) => UIData | undefined
+): GcTeam {
+  const team = database.teams.get(teamId)
+  const members: GcMember[] = []
+  const lines: string[] = []
+  const problems: string[] = []
+  if (!team) return { members, charLines: '', targetLine: '', problems }
+
+  for (const ld of team.loadoutData) {
+    if (!ld) continue
+    const tc = database.teamChars.get(ld.teamCharId)
+    if (!tc) continue
+    const key = tc.key
+    const gc = gcsimCharKey(key, gender)
+    const info = GC_CATALOG.characters[gc]
+    const m: GcMember = {
+      teamCharId: ld.teamCharId,
+      key,
+      gc,
+      info,
+      problems: [],
+    }
+    members.push(m)
+    if (!info) {
+      m.problems.push(`gcsim does not implement ${key} yet`)
+      continue
+    }
+    const tcBuild =
+      ld.buildType === 'tc' ? database.buildTcs.get(ld.buildTcId) : undefined
+    const char = tcBuild?.character ?? database.chars.get(key)
+    if (!char) {
+      m.problems.push(`${key} is not in the database`)
+      continue
+    }
+    const maxLvl = ASC_MAX[char.ascension] ?? 90
+    lines.push(
+      `${gc} char lvl=${char.level}/${maxLvl} cons=${char.constellation} talent=${char.talent.auto},${char.talent.skill},${char.talent.burst};`
+    )
+    const w = database.teams.getLoadoutWeapon(ld)
+    const wk = norm(w.key)
+    if (!GC_CATALOG.weapons.includes(wk))
+      m.problems.push(`gcsim does not implement weapon ${w.key}`)
+    lines.push(
+      `${gc} add weapon="${wk}" refine=${w.refinement} lvl=${w.level}/${ASC_MAX[w.ascension] ?? 90};`
+    )
+
+    const ui = uiOf(key)
+    if (ui) {
+      for (const s of allArtifactSetKeys) {
+        const n = ui.get(input.artSet[s]).value
+        if (n < 2) continue
+        const sk = norm(s)
+        if (!GC_CATALOG.sets.includes(sk)) {
+          m.problems.push(`gcsim does not implement set ${s}`)
+          continue
+        }
+        lines.push(`${gc} add set="${sk}" count=${n >= 4 ? 4 : 2};`)
+      }
+      const stats: string[] = []
+      for (const [goKey, gcKey] of Object.entries(STAT_MAP)) {
+        const v = ui.get(input.art[goKey as keyof typeof input.art] as never)
+          ?.value as number | undefined
+        if (typeof v === 'number' && Math.abs(v) > 1e-9)
+          stats.push(`${gcKey}=${fmtNum(v)}`)
+      }
+      if (stats.length) lines.push(`${gc} add stats ${stats.join(' ')};`)
+    } else m.problems.push(`no GO calculation for ${key}`)
+    lines.push('')
+  }
+
+  const eo = team.enemyOverride
+  const lvl = eo.enemyLevel ?? 100
+  const resists = Object.entries(eo)
+    .filter(([k]) => k.endsWith('_enemyRes_'))
+    .map(([, v]) => v as number)
+  const counts = new Map<number, number>()
+  for (const r of resists) counts.set(r, (counts.get(r) ?? 0) + 1)
+  const res = [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? 10
+  if (counts.size > 1)
+    problems.push(`gcsim takes one RES for all elements: using ${res}%`)
+  if ((eo.enemyDefRed_ ?? 0) || (eo.enemyDefIgn_ ?? 0))
+    problems.push(
+      'enemy DEF reduction/ignore from GO settings is not passed to gcsim'
+    )
+  for (const m of members) problems.push(...m.problems)
+  return {
+    members,
+    charLines: lines.join('\n'),
+    targetLine: `target lvl=${lvl} resist=${fmtNum(res / 100)};`,
+    problems,
+  }
+}
+
+export function stepToGcsim(step: RotStep, gc: string): string {
+  if (step.action === 'wait')
+    return `wait(${Math.max(0, Math.round(step.params.f ?? 0))});`
+  const params = Object.entries(step.params)
+  const p = params.length
+    ? `[${params.map(([k, v]) => `${k}=${v}`).join(',')}]`
+    : ''
+  const rep = step.repeat > 1 ? `:${step.repeat}` : ''
+  return `${gc} ${step.action}${p}${rep};`
+}
+
+/** the marker printed at the start of every loop, used to measure rotation length */
+export const LOOP_MARK = '@rotation_start'
+
+export function buildConfig(doc: RotationDoc, team: GcTeam): string {
+  const gcOf = new Map(team.members.map((m) => [m.teamCharId, m.gc]))
+  const steps = doc.steps
+    .filter((s) => gcOf.has(s.teamCharId))
+    .map((s) => stepToGcsim(s, gcOf.get(s.teamCharId)!))
+  const firstChar = doc.steps.find(
+    (s) => gcOf.has(s.teamCharId) && s.action !== 'wait'
+  )
+  const active = firstChar
+    ? gcOf.get(firstChar.teamCharId)
+    : team.members[0]?.gc
+  const opts = [
+    `iteration=${Math.max(1, doc.iterations | 0)}`,
+    `duration=${doc.duration}`,
+  ]
+  if (doc.humanDelays) opts.push('frame_defaults=human')
+  const body = [`print("${LOOP_MARK}");`, ...steps]
+    .map((l) => `  ${l}`)
+    .join('\n')
+  return [
+    `options ${opts.join(' ')};`,
+    team.targetLine,
+    doc.enemyEnergy ? 'energy every interval=480,720 amount=1;' : '',
+    '',
+    team.charLines,
+    `active ${active};`,
+    '',
+    doc.loop ? `while 1 {\n${body}\n}` : body,
+    '',
+  ].join('\n')
+}

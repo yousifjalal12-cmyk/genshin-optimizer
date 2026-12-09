@@ -59,6 +59,11 @@ export default defineConfig(() => ({
           src: normalizePath(resolve('../../apps/frontend/assets/*')),
           dest: 'assets',
         },
+        // gcsim engine for the team rotation tab (built by libs/gi/page-team/scripts-build-gcsim.sh)
+        {
+          src: normalizePath(resolve('../../libs/gi/page-team/assets/gcsim')),
+          dest: 'assets',
+        },
       ],
       // Force page to reload if we change any of the above files
       watch: {

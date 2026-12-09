@@ -1,16 +1,16 @@
 import { CardThemed } from '@genshin-optimizer/common/ui'
-import type { CharacterKey } from '@genshin-optimizer/gi/consts'
 import { useDatabase, useDBMeta, useTeam } from '@genshin-optimizer/gi/db-ui'
 import {
   CharacterName,
   CharIconSide,
   getTeamDataCalc,
 } from '@genshin-optimizer/gi/ui'
-import AddIcon from '@mui/icons-material/Add'
+import ArrowDownwardIcon from '@mui/icons-material/ArrowDownward'
+import ArrowUpwardIcon from '@mui/icons-material/ArrowUpward'
 import ContentCopyIcon from '@mui/icons-material/ContentCopy'
 import DeleteIcon from '@mui/icons-material/Delete'
-import DeleteSweepIcon from '@mui/icons-material/DeleteSweep'
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore'
+import PlayArrowIcon from '@mui/icons-material/PlayArrow'
 import {
   Accordion,
   AccordionDetails,
@@ -24,10 +24,9 @@ import {
   FormControlLabel,
   IconButton,
   LinearProgress,
-  ListSubheader,
+  Link,
   MenuItem,
   Select,
-  Switch,
   Tab,
   Table,
   TableBody,
@@ -41,7 +40,6 @@ import {
   Typography,
 } from '@mui/material'
 import {
-  type ReactNode,
   useCallback,
   useDeferredValue,
   useEffect,
@@ -50,39 +48,26 @@ import {
   useState,
 } from 'react'
 import { useTranslation } from 'react-i18next'
-import { type BuffLane, ELE_COLOR, EnergyChart, fmt, Timeline } from './Charts'
+import { EnergyChart, fmt, SLOT_COLORS, sec, Timeline } from './Charts'
+import { gcsimRun, gcsimSample } from './gcsim/client'
 import {
-  activeRulesFor,
-  type HitOption,
-  listHitOptions,
-  listMechanics,
-  type Member,
-  membersOf,
-  type RotationResult,
-  simulateRotation,
-  TeamEvaluator,
-} from './calc'
+  buildConfig,
+  GC_CATALOG,
+  type GcMember,
+  type GcTeam,
+  goTeamToGcsim,
+} from './gcsim/config'
+import { type ParsedSample, parseSample } from './gcsim/sample'
 import {
-  type CondEntry,
-  condId,
-  gearOf,
-  listConditionals,
-  type MemberGear,
-} from './conditionals'
-import { type ActionTpl, instantiate, templatesFor } from './templates'
-import {
-  type BuffWindow,
+  type GcAction,
   migrateRotation,
   type RotationDoc,
-  type RotHit,
-  type RotReaction,
+  type RotStep,
 } from './types'
 
 const NS = 'page_team_rotation'
-const SLOT_COLORS = ['#338ced', '#e76624', '#00a888', '#d28e05']
 const uid = () => Math.random().toString(36).slice(2, 10)
-const r2 = (n: number) => Math.round(n * 100) / 100
-const legacyKey = (teamId: string) => `go_team_rotation_${teamId}`
+const BASE_ACTIONS: GcAction[] = ['dash', 'jump', 'walk']
 
 // ---------------------------------------------------------------------------
 // persistence: the rotation lives on GO's Team document (exported/imported with the team)
@@ -94,27 +79,9 @@ function useRotationDoc(teamId: string) {
   const [doc, setLocal] = useState<RotationDoc>(() => migrateRotation(stored))
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const pending = useRef(false)
-
-  // one-time migration from the browser-only storage of the first version
-  useEffect(() => {
-    if (stored) return
-    try {
-      const raw = localStorage.getItem(legacyKey(teamId))
-      if (!raw) return
-      const migrated = migrateRotation(JSON.parse(raw))
-      setLocal(migrated)
-      database.teams.set(teamId, { rotation: migrated })
-      localStorage.removeItem(legacyKey(teamId))
-    } catch {
-      /* ignore */
-    }
-  }, [database, teamId, stored])
-
-  // external changes (import, another tab) when we have nothing pending
   useEffect(() => {
     if (!pending.current && stored) setLocal(migrateRotation(stored))
   }, [stored])
-
   const setDoc = useCallback(
     (d: RotationDoc) => {
       setLocal(d)
@@ -130,7 +97,7 @@ function useRotationDoc(teamId: string) {
   return [doc, setDoc] as const
 }
 
-/** bumps when anything that affects damage changes (not when only the rotation changes) */
+/** bumps when anything that affects the build changes (not when only the rotation changes) */
 function useBuildVersion(teamId: string) {
   const database = useDatabase()
   const [v, setV] = useState(0)
@@ -154,6 +121,7 @@ function useBuildVersion(teamId: string) {
       }),
       database.weapons.followAny(bump),
       database.arts.followAny(bump),
+      database.buildTcs.followAny(bump),
     ]
     for (const ld of team?.loadoutData ?? []) {
       if (!ld) continue
@@ -172,12 +140,29 @@ function useBuildVersion(teamId: string) {
 
 // ---------------------------------------------------------------------------
 
+/** subset of gcsim's SimulationStatistics we display */
+interface Stat {
+  mean?: number
+  sd?: number
+}
+interface GcStats {
+  iterations?: number
+  duration?: Stat
+  dps?: Stat
+  character_dps?: Stat[]
+  source_dps?: { sources?: Record<string, Stat> }[]
+  field_time?: Stat[]
+  total_source_energy?: { sources?: Record<string, Stat> }[]
+  end_stats?: { ending_energy?: Stat }[]
+  failed_actions?: Record<string, Stat>[]
+  warnings?: Record<string, boolean>
+}
+
 export default function TeamRotation({ teamId }: { teamId: string }) {
   const { t } = useTranslation(NS)
   const database = useDatabase()
   const { gender } = useDBMeta()
   const [doc, setDoc] = useRotationDoc(teamId)
-  const deferredDoc = useDeferredValue(doc)
   const version = useBuildVersion(teamId)
 
   const teamCalc = useMemo(
@@ -185,130 +170,171 @@ export default function TeamRotation({ teamId }: { teamId: string }) {
     // biome-ignore lint/correctness/useExhaustiveDependencies: version tracks DB changes
     [database, teamId, gender, version]
   )
-  const members = useMemo(
-    () => membersOf(database, teamId, gender, deferredDoc),
-    // biome-ignore lint/correctness/useExhaustiveDependencies: version tracks DB changes
-    [database, teamId, gender, deferredDoc, version]
+  const gcTeam = useMemo(
+    () => goTeamToGcsim(database, teamId, gender, (k) => teamCalc?.[k]?.target),
+    [database, teamId, gender, teamCalc]
   )
-  const uis = useMemo(
-    () => members.map((m) => teamCalc?.[m.key]?.target),
-    [members, teamCalc]
-  )
-  const gears: MemberGear[] = useMemo(
-    () => members.map((m, i) => gearOf(uis[i], m.key)),
-    [members, uis]
-  )
-  const options = useMemo(
-    () => uis.map((ui) => (ui ? listHitOptions(ui) : [])),
-    [uis]
-  )
-  const conds = useMemo(
-    () => listConditionals(gears, uis, gender),
-    [gears, uis, gender]
-  )
-  const evaluator = useMemo(
-    () => new TeamEvaluator(database, teamId, gender),
-    // biome-ignore lint/correctness/useExhaustiveDependencies: version tracks DB changes
-    [database, teamId, gender, version]
-  )
-  const { result, error } = useMemo((): {
-    result?: RotationResult
-    error?: string
-  } => {
-    try {
-      return {
-        result: simulateRotation({
-          doc: deferredDoc,
-          members,
-          gears,
-          conds,
-          ev: evaluator,
-        }),
-      }
-    } catch (e) {
-      return { error: String(e) }
+  const config = useMemo(() => buildConfig(doc, gcTeam), [doc, gcTeam])
+  const deferredConfig = useDeferredValue(config)
+  const runnable = doc.steps.length > 0 && gcTeam.members.every((m) => m.info)
+
+  // sample (one logged iteration): re-run automatically after edits
+  const [sample, setSample] = useState<ParsedSample>()
+  const [sampleErr, setSampleErr] = useState('')
+  const [sampling, setSampling] = useState(false)
+  useEffect(() => {
+    if (!runnable) {
+      setSample(undefined)
+      return
     }
-  }, [deferredDoc, members, gears, conds, evaluator])
+    let cancelled = false
+    const h = setTimeout(() => {
+      setSampling(true)
+      gcsimSample(deferredConfig, doc.seed || '1')
+        .then((raw) => {
+          if (cancelled) return
+          setSample(parseSample(raw))
+          setSampleErr('')
+        })
+        .catch((e: Error) => !cancelled && setSampleErr(e.message))
+        .finally(() => !cancelled && setSampling(false))
+    }, 500)
+    return () => {
+      cancelled = true
+      clearTimeout(h)
+    }
+  }, [deferredConfig, doc.seed, runnable])
 
-  const update = (patch: Partial<RotationDoc>) => setDoc({ ...doc, ...patch })
-  const setHits = (hits: RotHit[]) => update({ hits })
-  const names = members.map((m) => m.key as string)
+  // averaged statistics over N iterations: on demand
+  const [stats, setStats] = useState<{ cfg: string; s: GcStats }>()
+  const [progress, setProgress] = useState<number>()
+  const [runErr, setRunErr] = useState('')
+  const run = () => {
+    setProgress(0)
+    setRunErr('')
+    gcsimRun(config, doc.iterations, setProgress)
+      .then((raw) =>
+        setStats({
+          cfg: config,
+          s: (JSON.parse(raw) as { statistics: GcStats }).statistics,
+        })
+      )
+      .catch((e: Error) => setRunErr(e.message))
+      .finally(() => setProgress(undefined))
+  }
 
-  if (!members.length) return <Alert severity="info">{t('noMembers')}</Alert>
+  const update = (p: Partial<RotationDoc>) => setDoc({ ...doc, ...p })
+  if (!gcTeam.members.length)
+    return <Alert severity="info">{t('noMembers')}</Alert>
 
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
-      {doc !== deferredDoc && <LinearProgress />}
-      <SettingsCard doc={doc} update={update} members={members} />
+      <SettingsCard doc={doc} update={update} team={gcTeam} />
       <ActionsPanel
         doc={doc}
-        members={members}
-        options={options}
-        onAdd={(hs) => setHits([...doc.hits, ...hs])}
+        team={gcTeam}
+        onAdd={(s) => update({ steps: [...doc.steps, s] })}
       />
-      <BuffPanel doc={doc} update={update} members={members} conds={conds} />
-      <MechanicsPanel
+      <StepsTable
         doc={doc}
-        update={update}
-        members={members}
-        gears={gears}
+        team={gcTeam}
+        setSteps={(steps) => update({ steps })}
       />
-      <RotationTable
-        doc={doc}
-        members={members}
-        options={options}
-        setHits={setHits}
-      />
-      {error && <Alert severity="error">{error}</Alert>}
-      {result && (
-        <Results
-          result={result}
-          members={members}
-          names={names}
-          conds={conds}
-        />
-      )}
+      <Accordion disableGutters>
+        <AccordionSummary expandIcon={<ExpandMoreIcon />}>
+          <Typography variant="subtitle2">{t('config.title')}</Typography>
+        </AccordionSummary>
+        <AccordionDetails>
+          <Button
+            size="small"
+            startIcon={<ContentCopyIcon />}
+            onClick={() =>
+              navigator.clipboard?.writeText(config).catch(() => {})
+            }
+          >
+            {t('config.copy')}
+          </Button>
+          <Box
+            component="pre"
+            sx={{
+              fontSize: 12,
+              overflow: 'auto',
+              maxHeight: 360,
+              bgcolor: '#0003',
+              p: 1,
+              borderRadius: 1,
+            }}
+          >
+            {config}
+          </Box>
+        </AccordionDetails>
+      </Accordion>
+      <CardThemed bgt="light">
+        <CardContent sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
+          <Box
+            sx={{
+              display: 'flex',
+              gap: 1,
+              alignItems: 'center',
+              flexWrap: 'wrap',
+            }}
+          >
+            <Button
+              variant="contained"
+              startIcon={<PlayArrowIcon />}
+              disabled={!runnable || progress !== undefined}
+              onClick={run}
+            >
+              {t('run.button', { n: doc.iterations })}
+            </Button>
+            {stats && stats.cfg !== config && (
+              <Chip size="small" color="warning" label={t('run.stale')} />
+            )}
+            {sampling && <Chip size="small" label={t('run.sampling')} />}
+          </Box>
+          {progress !== undefined && (
+            <LinearProgress variant="determinate" value={progress * 100} />
+          )}
+          {!runnable && doc.steps.length === 0 && (
+            <Alert severity="info">{t('run.empty')}</Alert>
+          )}
+          {(runErr || sampleErr) && (
+            <Alert severity="error">{runErr || sampleErr}</Alert>
+          )}
+        </CardContent>
+      </CardThemed>
+      {stats && <StatsCard s={stats.s} team={gcTeam} />}
+      {sample && <SampleCard s={sample} doc={doc} update={update} />}
     </Box>
   )
 }
 
 // ---------------------------------------------------------------------------
 
-function useSectionLabel() {
-  const { t } = useTranslation(NS)
-  return (s: string) => {
-    if (s.startsWith('constellation')) return `C${s.slice(-1)}`
-    if (s.startsWith('weapon:')) return `${t('section.weapon')}: ${s.slice(7)}`
-    if (s.startsWith('artifact:'))
-      return `${t('section.artifact')}: ${s.slice(9)}`
-    return t(`section.${s}`, { defaultValue: s })
-  }
-}
-
 function SettingsCard({
   doc,
   update,
-  members,
+  team,
 }: {
   doc: RotationDoc
   update: (p: Partial<RotationDoc>) => void
-  members: Member[]
+  team: GcTeam
 }) {
   const { t } = useTranslation(NS)
   const num = (
     label: string,
     value: number,
     on: (v: number) => void,
-    step = 0.1
+    step = 1
   ) => (
     <TextField
       size="small"
       type="number"
       label={label}
       value={value}
-      slotProps={{ htmlInput: { step } }}
+      slotProps={{ htmlInput: { step, min: 1 } }}
       onChange={(e) => on(+e.target.value)}
-      sx={{ width: 180 }}
+      sx={{ width: 170 }}
     />
   )
   return (
@@ -316,49 +342,69 @@ function SettingsCard({
       <CardContent
         sx={{ display: 'flex', flexWrap: 'wrap', gap: 2, alignItems: 'center' }}
       >
-        <Typography variant="h6" sx={{ width: '100%' }}>
-          {t('title')}
-        </Typography>
-        {num(t('settings.length'), doc.length, (v) => update({ length: v }))}
-        {num(t('settings.swapCd'), doc.swapCd, (v) => update({ swapCd: v }))}
-        {num(t('settings.particleDelay'), doc.particleDelay, (v) =>
-          update({ particleDelay: v })
+        <Box sx={{ width: '100%' }}>
+          <Typography variant="h6">{t('title')}</Typography>
+          <Typography variant="caption" sx={{ opacity: 0.75 }}>
+            {t('engine')}{' '}
+            <Link
+              href={`${GC_CATALOG.source}/tree/${GC_CATALOG.commit}`}
+              target="_blank"
+              rel="noreferrer"
+            >
+              gcsim {GC_CATALOG.commit.slice(0, 8)}
+            </Link>
+          </Typography>
+        </Box>
+        {num(t('settings.duration'), doc.duration, (v) =>
+          update({ duration: Math.max(1, v) })
         )}
         {num(
-          t('settings.enemyParticles'),
-          doc.enemyParticles,
-          (v) => update({ enemyParticles: v }),
-          0.5
+          t('settings.iterations'),
+          doc.iterations,
+          (v) => update({ iterations: Math.max(1, Math.round(v)) }),
+          10
         )}
+        <TextField
+          size="small"
+          label={t('settings.seed')}
+          value={doc.seed}
+          onChange={(e) => update({ seed: e.target.value.replace(/\D/g, '') })}
+          sx={{ width: 140 }}
+        />
         <FormControlLabel
           control={
             <Checkbox
-              checked={doc.autoReactions}
-              onChange={(e) => update({ autoReactions: e.target.checked })}
+              checked={doc.loop}
+              onChange={(e) => update({ loop: e.target.checked })}
             />
           }
-          label={t('settings.autoReactions')}
+          label={t('settings.loop')}
         />
-        <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', width: '100%' }}>
-          {members.map((m) => (
-            <TextField
-              key={m.teamCharId}
-              size="small"
-              type="number"
-              label={t('settings.burstCost', { name: m.key })}
-              value={m.cost}
-              onChange={(e) =>
-                update({
-                  energyCost: {
-                    ...doc.energyCost,
-                    [m.teamCharId]: +e.target.value,
-                  },
-                })
-              }
-              sx={{ width: 200 }}
+        <FormControlLabel
+          control={
+            <Checkbox
+              checked={doc.humanDelays}
+              onChange={(e) => update({ humanDelays: e.target.checked })}
             />
-          ))}
-        </Box>
+          }
+          label={t('settings.human')}
+        />
+        <FormControlLabel
+          control={
+            <Checkbox
+              checked={doc.enemyEnergy}
+              onChange={(e) => update({ enemyEnergy: e.target.checked })}
+            />
+          }
+          label={t('settings.enemyEnergy')}
+        />
+        {team.problems.length > 0 && (
+          <Alert severity="warning" sx={{ width: '100%' }}>
+            {team.problems.map((p) => (
+              <div key={p}>{p}</div>
+            ))}
+          </Alert>
+        )}
       </CardContent>
     </CardThemed>
   )
@@ -366,607 +412,167 @@ function SettingsCard({
 
 // ---------------------------------------------------------------------------
 
-/** next start time for an action of `teamCharId`: after the last on-field action, respecting swap CD */
-function nextTime(
-  doc: RotationDoc,
-  teamCharId: string,
-  onField: boolean,
-  lastDuration = 0.4
-) {
-  const on = [...doc.hits].filter((h) => h.onField).sort((a, b) => a.t - b.t)
-  if (!on.length) return 0
-  const last = on[on.length - 1]
-  let lastSwap = 0
-  let act = ''
-  for (const h of on)
-    if (h.teamCharId !== act) {
-      act = h.teamCharId
-      lastSwap = h.t
-    }
-  // end of the last action: its group start + its animation duration
-  const groupStart = last.group
-    ? Math.min(...on.filter((h) => h.group === last.group).map((h) => h.t))
-    : last.t
-  const end = Math.max(last.t + 0.3, groupStart + lastDuration)
-  if (!onField) return r2(last.t)
-  if (last.teamCharId === teamCharId) return r2(end)
-  return r2(Math.max(end, lastSwap + doc.swapCd))
+function actionsOf(m: GcMember): GcAction[] {
+  const acts = (m.info?.actions ?? []) as GcAction[]
+  return [...acts.filter((a) => !BASE_ACTIONS.includes(a)), ...BASE_ACTIONS]
 }
 
 function ActionsPanel({
   doc,
-  members,
-  options,
+  team,
   onAdd,
 }: {
   doc: RotationDoc
-  members: Member[]
-  options: HitOption[][]
-  onAdd: (h: RotHit[]) => void
+  team: GcTeam
+  onAdd: (s: RotStep) => void
 }) {
   const { t } = useTranslation(NS)
-  // animation duration of the last inserted action (shared across rows)
-  const lastDuration = useRef(0.4)
+  const { gender } = useDBMeta()
+  const [waitF, setWaitF] = useState(30)
   return (
     <CardThemed bgt="light">
       <CardContent sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
         <Typography variant="subtitle1">{t('add.title')}</Typography>
-        <Typography variant="caption" sx={{ opacity: 0.7 }}>
+        <Typography variant="caption" sx={{ opacity: 0.75 }}>
           {t('add.hint')}
         </Typography>
-        {members.map((m, i) => (
-          <ActionRow
+        {team.members.map((m, i) => (
+          <Box
             key={m.teamCharId}
-            doc={doc}
-            idx={i}
-            member={m}
-            opts={options[i] ?? []}
-            onAdd={onAdd}
-            lastDuration={lastDuration}
-          />
-        ))}
-      </CardContent>
-    </CardThemed>
-  )
-}
-
-const KIND_COLOR: Record<
-  ActionTpl['kind'],
-  'default' | 'primary' | 'warning' | 'info' | 'success'
-> = {
-  normal: 'default',
-  charged: 'info',
-  plunging: 'info',
-  skill: 'success',
-  burst: 'warning',
-  combo: 'primary',
-}
-
-function ActionRow({
-  doc,
-  idx,
-  member,
-  opts,
-  onAdd,
-  lastDuration,
-}: {
-  doc: RotationDoc
-  idx: number
-  member: Member
-  opts: HitOption[]
-  onAdd: (h: RotHit[]) => void
-  lastDuration: { current: number }
-}) {
-  const { t } = useTranslation(NS)
-  const { gender } = useDBMeta()
-  const sectionLabel = useSectionLabel()
-  const [time, setTime] = useState<number | ''>('')
-  const tpls = useMemo(
-    () => templatesFor(member.key as CharacterKey, opts),
-    [member.key, opts]
-  )
-  const autoT = nextTime(doc, member.teamCharId, true, lastDuration.current)
-  const addTpl = (tpl: ActionTpl) => {
-    const t0 = time === '' ? autoT : time
-    lastDuration.current = tpl.duration
-    onAdd(
-      instantiate(tpl, t0, member.teamCharId, member.key as CharacterKey, opts)
-    )
-    setTime('')
-  }
-  return (
-    <Box
-      sx={{
-        borderInlineStart: `4px solid ${SLOT_COLORS[idx]}`,
-        pl: 1,
-        py: 0.5,
-      }}
-    >
-      <Box
-        sx={{ display: 'flex', gap: 1, alignItems: 'center', flexWrap: 'wrap' }}
-      >
-        <Box sx={{ width: 170, display: 'flex', alignItems: 'center' }}>
-          <CharIconSide characterKey={member.key} sideMargin />
-          <CharacterName characterKey={member.key} gender={gender} />
-        </Box>
-        <TextField
-          size="small"
-          type="number"
-          label={t('add.time', { t: autoT })}
-          value={time}
-          onChange={(e) =>
-            setTime(e.target.value === '' ? '' : +e.target.value)
-          }
-          sx={{ width: 140 }}
-          slotProps={{ htmlInput: { step: 0.05 } }}
-        />
-        <Box sx={{ display: 'flex', gap: 0.5, flexWrap: 'wrap', flex: 1 }}>
-          {tpls.map((tpl) => (
-            <Tooltip
-              key={tpl.id}
-              title={`${tpl.hits.length} · ${tpl.duration}s`}
-            >
-              <Chip
-                size="small"
-                label={tpl.label}
-                color={KIND_COLOR[tpl.kind]}
-                variant={tpl.kind === 'normal' ? 'outlined' : 'filled'}
-                onClick={() => addTpl(tpl)}
-              />
-            </Tooltip>
-          ))}
-        </Box>
-      </Box>
-      <Accordion
-        disableGutters
-        sx={{
-          bgcolor: 'transparent',
-          boxShadow: 'none',
-          '&:before': { display: 'none' },
-        }}
-      >
-        <AccordionSummary
-          expandIcon={<ExpandMoreIcon />}
-          sx={{ minHeight: 0, '& .MuiAccordionSummary-content': { my: 0.5 } }}
-        >
-          <Typography variant="caption" sx={{ opacity: 0.7 }}>
-            {t('add.single')}
-          </Typography>
-        </AccordionSummary>
-        <AccordionDetails sx={{ pt: 0 }}>
-          <SingleHitRow
-            doc={doc}
-            member={member}
-            opts={opts}
-            onAdd={onAdd}
-            sectionLabel={sectionLabel}
-          />
-        </AccordionDetails>
-      </Accordion>
-    </Box>
-  )
-}
-
-function SingleHitRow({
-  doc,
-  member,
-  opts,
-  onAdd,
-  sectionLabel,
-}: {
-  doc: RotationDoc
-  member: Member
-  opts: HitOption[]
-  onAdd: (h: RotHit[]) => void
-  sectionLabel: (s: string) => string
-}) {
-  const { t } = useTranslation(NS)
-  const [sel, setSel] = useState(0)
-  const [time, setTime] = useState<number | ''>('')
-  const [count, setCount] = useState(1)
-  const [interval, setIntervalV] = useState(1)
-  const [onField, setOnField] = useState(true)
-  const [particles, setParticles] = useState(0)
-  const opt = opts[sel]
-  const autoT = nextTime(doc, member.teamCharId, onField)
-  const sections = [...new Set(opts.map((o) => o.section))]
-  const add = () => {
-    if (!opt) return
-    const t0 = time === '' ? autoT : time
-    const group = uid()
-    onAdd(
-      Array.from(
-        { length: Math.max(1, count) },
-        (_, k): RotHit => ({
-          id: uid(),
-          t: r2(t0 + k * interval),
-          teamCharId: member.teamCharId,
-          path: opt.path,
-          label: `${sectionLabel(opt.section)} · ${opt.path[1]}`,
-          reaction: 'auto',
-          onField: k === 0 ? onField : onField && interval < 1.5,
-          gauge: 1,
-          icd: opt.section,
-          particles,
-          attackType: opt.section as RotHit['attackType'],
-          group,
-        })
-      )
-    )
-    setTime('')
-  }
-  return (
-    <Box
-      sx={{ display: 'flex', gap: 1, alignItems: 'center', flexWrap: 'wrap' }}
-    >
-      <Select
-        size="small"
-        value={opts.length ? sel : ''}
-        onChange={(e) => setSel(+e.target.value)}
-        sx={{ minWidth: 300, maxWidth: 420 }}
-      >
-        {sections.flatMap((s) => [
-          <ListSubheader key={`h-${s}`}>{sectionLabel(s)}</ListSubheader>,
-          ...opts
-            .map((o, i) => ({ o, i }))
-            .filter(({ o }) => o.section === s)
-            .map(({ o, i }) => (
-              <MenuItem
-                key={`${o.path[0]}-${o.path[1]}`}
-                value={i}
-                data-path={o.path.join('.')}
-              >
-                <Box component="span" sx={{ color: ELE_COLOR[o.ele], mr: 1 }}>
-                  ●
-                </Box>
-                {o.name}
-                <Box component="span" sx={{ ml: 'auto', pl: 2, opacity: 0.6 }}>
-                  {fmt(o.value)}
-                </Box>
-              </MenuItem>
-            )),
-        ])}
-      </Select>
-      <TextField
-        size="small"
-        type="number"
-        label={t('add.time', { t: autoT })}
-        value={time}
-        onChange={(e) => setTime(e.target.value === '' ? '' : +e.target.value)}
-        sx={{ width: 140 }}
-        slotProps={{ htmlInput: { step: 0.05 } }}
-      />
-      <TextField
-        size="small"
-        type="number"
-        label={t('add.count')}
-        value={count}
-        onChange={(e) => setCount(+e.target.value)}
-        sx={{ width: 80 }}
-      />
-      <TextField
-        size="small"
-        type="number"
-        label={t('add.every')}
-        value={interval}
-        onChange={(e) => setIntervalV(+e.target.value)}
-        sx={{ width: 80 }}
-        slotProps={{ htmlInput: { step: 0.1 } }}
-      />
-      <TextField
-        size="small"
-        type="number"
-        label={t('add.particles')}
-        value={particles}
-        onChange={(e) => setParticles(+e.target.value)}
-        sx={{ width: 90 }}
-        slotProps={{ htmlInput: { step: 0.5 } }}
-      />
-      <FormControlLabel
-        control={
-          <Checkbox
-            checked={onField}
-            onChange={(e) => setOnField(e.target.checked)}
-          />
-        }
-        label={t('add.onField')}
-      />
-      <Button
-        startIcon={<AddIcon />}
-        variant="contained"
-        size="small"
-        onClick={add}
-        disabled={!opt}
-      >
-        {t('add.add')}
-      </Button>
-    </Box>
-  )
-}
-
-// ---------------------------------------------------------------------------
-
-function BuffPanel({
-  doc,
-  update,
-  members,
-  conds,
-}: {
-  doc: RotationDoc
-  update: (p: Partial<RotationDoc>) => void
-  members: Member[]
-  conds: CondEntry[]
-}) {
-  const { t } = useTranslation(NS)
-  const rules = useMemo(() => activeRulesFor(doc, conds, true), [doc, conds])
-  const ruleIds = [...new Set(rules.map((r) => r.rule.id))]
-  const [sel, setSel] = useState(0)
-  const [state, setState] = useState('')
-  const [start, setStart] = useState(0)
-  const [end, setEnd] = useState(12)
-  const cond = conds[sel]
-  const condName = (id: string) => conds.find((c) => c.id === id)?.name ?? id
-  const addWindow = () => {
-    if (!cond) return
-    const w: BuffWindow = {
-      id: uid(),
-      path: cond.path,
-      value: state || cond.states[0]?.key || '',
-      start,
-      end,
-    }
-    update({ windows: [...doc.windows, w] })
-  }
-  return (
-    <CardThemed bgt="light">
-      <CardContent sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
-        <Typography variant="subtitle1">{t('buffs.title')}</Typography>
-        <Typography variant="caption" sx={{ opacity: 0.7 }}>
-          {t('buffs.hint')}
-        </Typography>
-        <Typography variant="subtitle2">{t('buffs.auto')}</Typography>
-        {!ruleIds.length && (
-          <Typography variant="caption">{t('buffs.noRules')}</Typography>
-        )}
-        <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.5 }}>
-          {ruleIds.map((id) => {
-            const ar = rules.find((r) => r.rule.id === id)!
-            const on = !doc.disabledRules.includes(id)
-            return (
-              <FormControlLabel
-                key={id}
-                sx={{
-                  mr: 2,
-                  borderInlineStart: `3px solid ${SLOT_COLORS[ar.owner]}`,
-                  pl: 1,
-                }}
-                control={
-                  <Switch
-                    size="small"
-                    checked={on}
-                    onChange={(e) =>
-                      update({
-                        disabledRules: e.target.checked
-                          ? doc.disabledRules.filter((x) => x !== id)
-                          : [...doc.disabledRules, id],
-                      })
-                    }
-                  />
-                }
-                label={
-                  <Typography variant="body2">
-                    {t(`rule.${id.replace(':', '_')}`, {
-                      defaultValue: ar.rule.note,
-                    })}{' '}
-                    · {ar.rule.duration}s
-                  </Typography>
-                }
-              />
-            )
-          })}
-        </Box>
-        <Typography variant="subtitle2" sx={{ mt: 1 }}>
-          {t('buffs.manual')}
-        </Typography>
-        <Box
-          sx={{
-            display: 'flex',
-            gap: 1,
-            alignItems: 'center',
-            flexWrap: 'wrap',
-          }}
-        >
-          <Select
-            size="small"
-            value={conds.length ? sel : ''}
-            onChange={(e) => {
-              setSel(+e.target.value)
-              setState('')
+            sx={{
+              borderInlineStart: `4px solid ${SLOT_COLORS[i]}`,
+              pl: 1,
+              py: 0.5,
             }}
-            sx={{ minWidth: 320, maxWidth: 480 }}
           >
-            {members.flatMap((m, mi) => [
-              <ListSubheader key={`h${m.teamCharId}`}>{m.key}</ListSubheader>,
-              ...conds
-                .map((c, i) => ({ c, i }))
-                .filter(({ c }) => c.owner === mi)
-                .map(({ c, i }) => (
-                  <MenuItem key={`${c.id}-${i}`} value={i}>
-                    <Box component="span" sx={{ opacity: 0.6, mr: 1 }}>
-                      {c.sheet}
-                    </Box>
-                    {c.name}
-                  </MenuItem>
-                )),
-            ])}
-          </Select>
-          <Select
-            size="small"
-            value={state || cond?.states[0]?.key || ''}
-            onChange={(e) => setState(e.target.value)}
-            sx={{ minWidth: 140 }}
-          >
-            {(cond?.states ?? []).map((s) => (
-              <MenuItem key={s.key} value={s.key}>
-                {s.name}
-              </MenuItem>
-            ))}
-          </Select>
+            <Box
+              sx={{
+                display: 'flex',
+                gap: 1,
+                alignItems: 'center',
+                flexWrap: 'wrap',
+              }}
+            >
+              <Box sx={{ width: 170, display: 'flex', alignItems: 'center' }}>
+                <CharIconSide characterKey={m.key} sideMargin />
+                <CharacterName characterKey={m.key} gender={gender} />
+              </Box>
+              {!m.info && (
+                <Chip size="small" color="error" label={t('add.unsupported')} />
+              )}
+              {m.info &&
+                actionsOf(m).flatMap((a) => {
+                  const ab = m.info?.abilities[a]
+                  const allowed = m.info?.params[a] ?? []
+                  const chips = [
+                    <Tooltip key={a} title={ab?.note ?? ''}>
+                      <Chip
+                        size="small"
+                        label={t(`action.${a}`)}
+                        color={
+                          a === 'skill'
+                            ? 'success'
+                            : a === 'burst'
+                              ? 'warning'
+                              : a === 'attack'
+                                ? 'primary'
+                                : 'default'
+                        }
+                        variant={
+                          BASE_ACTIONS.includes(a) ? 'outlined' : 'filled'
+                        }
+                        onClick={() =>
+                          onAdd({
+                            id: uid(),
+                            teamCharId: m.teamCharId,
+                            action: a,
+                            params: {},
+                            repeat: 1,
+                          })
+                        }
+                      />
+                    </Tooltip>,
+                  ]
+                  // one-click variants for params gcsim documents as 0/1 switches (e.g. hold)
+                  for (const p of allowed) {
+                    const desc = ab?.params[p] ?? ''
+                    if (!/\b1\b/.test(desc) && p !== 'hold') continue
+                    chips.push(
+                      <Tooltip key={`${a}-${p}`} title={desc}>
+                        <Chip
+                          size="small"
+                          variant="outlined"
+                          label={`${t(`action.${a}`)} [${p}=1]`}
+                          onClick={() =>
+                            onAdd({
+                              id: uid(),
+                              teamCharId: m.teamCharId,
+                              action: a,
+                              params: { [p]: 1 },
+                              repeat: 1,
+                            })
+                          }
+                        />
+                      </Tooltip>
+                    )
+                  }
+                  return chips
+                })}
+            </Box>
+            {m.info && m.info.frameSources.length > 0 && (
+              <Typography variant="caption" sx={{ opacity: 0.6 }}>
+                {t('add.frames')}:{' '}
+                {m.info.frameSources.map((f, k) => (
+                  <span key={`${k}-${f.count ?? f.video}`}>
+                    {k > 0 && ' · '}
+                    {f.count ? (
+                      <Link href={f.count} target="_blank" rel="noreferrer">
+                        {f.count_credit ?? 'count'}
+                      </Link>
+                    ) : null}
+                    {f.video ? (
+                      <>
+                        {' '}
+                        (
+                        <Link href={f.video} target="_blank" rel="noreferrer">
+                          video
+                        </Link>
+                        )
+                      </>
+                    ) : null}
+                  </span>
+                ))}
+              </Typography>
+            )}
+          </Box>
+        ))}
+        <Box sx={{ display: 'flex', gap: 1, alignItems: 'center' }}>
           <TextField
             size="small"
             type="number"
-            label={t('buffs.start')}
-            value={start}
-            onChange={(e) => setStart(+e.target.value)}
-            sx={{ width: 100 }}
-            slotProps={{ htmlInput: { step: 0.1 } }}
-          />
-          <TextField
-            size="small"
-            type="number"
-            label={t('buffs.end')}
-            value={end}
-            onChange={(e) => setEnd(+e.target.value)}
-            sx={{ width: 100 }}
-            slotProps={{ htmlInput: { step: 0.1 } }}
+            label={t('add.waitFrames')}
+            value={waitF}
+            onChange={(e) => setWaitF(Math.max(0, +e.target.value))}
+            sx={{ width: 150 }}
           />
           <Button
             size="small"
-            variant="contained"
-            startIcon={<AddIcon />}
-            onClick={addWindow}
-            disabled={!cond}
+            variant="outlined"
+            onClick={() => {
+              const last = doc.steps[doc.steps.length - 1]
+              const tc = last?.teamCharId ?? team.members[0]?.teamCharId
+              if (tc)
+                onAdd({
+                  id: uid(),
+                  teamCharId: tc,
+                  action: 'wait',
+                  params: { f: waitF },
+                  repeat: 1,
+                })
+            }}
           >
-            {t('buffs.add')}
+            {t('add.wait')}
           </Button>
-        </Box>
-        {doc.windows.length === 0 ? (
-          <Typography variant="caption" sx={{ opacity: 0.6 }}>
-            {t('buffs.none')}
-          </Typography>
-        ) : (
-          <Table size="small">
-            <TableHead>
-              <TableRow>
-                <TableCell>{t('buffs.cond')}</TableCell>
-                <TableCell>{t('buffs.state')}</TableCell>
-                <TableCell>{t('buffs.start')}</TableCell>
-                <TableCell>{t('buffs.end')}</TableCell>
-                <TableCell />
-              </TableRow>
-            </TableHead>
-            <TableBody>
-              {doc.windows.map((w) => (
-                <TableRow key={w.id}>
-                  <TableCell>
-                    <Box component="span" sx={{ opacity: 0.6, mr: 1 }}>
-                      {w.path[0]}
-                    </Box>
-                    {condName(condId(w.path))}
-                  </TableCell>
-                  <TableCell>{w.value}</TableCell>
-                  <TableCell>
-                    <TextField
-                      size="small"
-                      type="number"
-                      value={w.start}
-                      sx={{ width: 90 }}
-                      slotProps={{ htmlInput: { step: 0.1 } }}
-                      onChange={(e) =>
-                        update({
-                          windows: doc.windows.map((x) =>
-                            x.id === w.id ? { ...x, start: +e.target.value } : x
-                          ),
-                        })
-                      }
-                    />
-                  </TableCell>
-                  <TableCell>
-                    <TextField
-                      size="small"
-                      type="number"
-                      value={w.end}
-                      sx={{ width: 90 }}
-                      slotProps={{ htmlInput: { step: 0.1 } }}
-                      onChange={(e) =>
-                        update({
-                          windows: doc.windows.map((x) =>
-                            x.id === w.id ? { ...x, end: +e.target.value } : x
-                          ),
-                        })
-                      }
-                    />
-                  </TableCell>
-                  <TableCell>
-                    <IconButton
-                      size="small"
-                      color="error"
-                      onClick={() =>
-                        update({
-                          windows: doc.windows.filter((x) => x.id !== w.id),
-                        })
-                      }
-                    >
-                      <DeleteIcon fontSize="inherit" />
-                    </IconButton>
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        )}
-      </CardContent>
-    </CardThemed>
-  )
-}
-
-function MechanicsPanel({
-  doc,
-  update,
-  members,
-  gears,
-}: {
-  doc: RotationDoc
-  update: (p: Partial<RotationDoc>) => void
-  members: Member[]
-  gears: MemberGear[]
-}) {
-  const { t } = useTranslation(NS)
-  const mechs = listMechanics(members, gears)
-  if (!mechs.length) return null
-  return (
-    <CardThemed bgt="light">
-      <CardContent sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
-        <Typography variant="subtitle1">{t('mech.title')}</Typography>
-        <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.5 }}>
-          {mechs.map((m) => (
-            <FormControlLabel
-              key={m.id}
-              sx={{
-                mr: 2,
-                borderInlineStart: `3px solid ${SLOT_COLORS[m.member]}`,
-                pl: 1,
-              }}
-              control={
-                <Switch
-                  size="small"
-                  checked={!doc.disabledMechanics.includes(m.id)}
-                  onChange={(e) =>
-                    update({
-                      disabledMechanics: e.target.checked
-                        ? doc.disabledMechanics.filter((x) => x !== m.id)
-                        : [...doc.disabledMechanics, m.id],
-                    })
-                  }
-                />
-              }
-              label={
-                <Typography variant="body2">
-                  {t(`mech.${m.key}`, { name: members[m.member].key })}
-                </Typography>
-              }
-            />
-          ))}
         </Box>
       </CardContent>
     </CardThemed>
@@ -975,260 +581,194 @@ function MechanicsPanel({
 
 // ---------------------------------------------------------------------------
 
-function RotationTable({
+function StepsTable({
   doc,
-  members,
-  options,
-  setHits,
+  team,
+  setSteps,
 }: {
   doc: RotationDoc
-  members: Member[]
-  options: HitOption[][]
-  setHits: (h: RotHit[]) => void
+  team: GcTeam
+  setSteps: (s: RotStep[]) => void
 }) {
   const { t } = useTranslation(NS)
-  const sectionLabel = useSectionLabel()
-  const [confirmClear, setConfirmClear] = useState(false)
-  const sorted = [...doc.hits].sort((a, b) => a.t - b.t)
-  const idx = new Map(members.map((m, i) => [m.teamCharId, i]))
-  const set = (id: string, p: Partial<RotHit>) =>
-    setHits(doc.hits.map((h) => (h.id === id ? { ...h, ...p } : h)))
-  const shiftFrom = (h0: RotHit, dt: number) =>
-    setHits(
-      doc.hits.map((h) =>
-        h.t >= h0.t ? { ...h, t: r2(Math.max(0, h.t + dt)) } : h
-      )
-    )
-  const nameOf = (h: RotHit): ReactNode => {
-    const i = idx.get(h.teamCharId)
-    if (i === undefined || h.path.length !== 2)
-      return (
-        <Box component="span" sx={{ opacity: 0.8, fontStyle: 'italic' }}>
-          {h.label}
-        </Box>
-      )
-    const o = options[i]?.find(
-      (x) => x.path[0] === h.path[0] && x.path[1] === h.path[1]
-    )
-    return o ? (
-      <>
-        <Box component="span" sx={{ opacity: 0.6, mr: 0.5 }}>
-          {sectionLabel(o.section)} ·
-        </Box>
-        {o.name}
-      </>
-    ) : (
-      h.label
-    )
+  const idx = new Map(team.members.map((m, i) => [m.teamCharId, i]))
+  const set = (id: string, p: Partial<RotStep>) =>
+    setSteps(doc.steps.map((s) => (s.id === id ? { ...s, ...p } : s)))
+  const move = (i: number, d: number) => {
+    const j = i + d
+    if (j < 0 || j >= doc.steps.length) return
+    const arr = [...doc.steps]
+    ;[arr[i], arr[j]] = [arr[j], arr[i]]
+    setSteps(arr)
   }
-  const small = { '& input': { py: 0.5, px: 1 } }
+  const [confirm, setConfirm] = useState(false)
   return (
     <CardThemed bgt="light">
       <CardContent>
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1 }}>
           <Typography variant="subtitle1">
-            {t('table.title', { count: doc.hits.length })}
+            {t('steps.title', { count: doc.steps.length })}
           </Typography>
           <Button
             size="small"
             color="error"
-            disabled={!doc.hits.length}
-            onBlur={() => setConfirmClear(false)}
+            disabled={!doc.steps.length}
+            onBlur={() => setConfirm(false)}
             onClick={() => {
-              if (confirmClear) {
-                setHits([])
-                setConfirmClear(false)
-              } else setConfirmClear(true)
+              if (confirm) {
+                setSteps([])
+                setConfirm(false)
+              } else setConfirm(true)
             }}
           >
-            {confirmClear ? t('table.confirmClear') : t('table.clearAll')}
+            {confirm ? t('steps.confirmClear') : t('steps.clear')}
           </Button>
         </Box>
-        <TableContainer sx={{ maxHeight: 520 }}>
+        <Typography
+          variant="caption"
+          sx={{ display: 'block', opacity: 0.7, mb: 1 }}
+        >
+          {t('steps.hint')}
+        </Typography>
+        <TableContainer sx={{ maxHeight: 480 }}>
           <Table size="small" stickyHeader>
             <TableHead>
               <TableRow>
-                <TableCell>{t('table.time')}</TableCell>
-                <TableCell>{t('table.char')}</TableCell>
-                <TableCell>{t('table.hit')}</TableCell>
-                <TableCell>{t('table.reaction')}</TableCell>
-                <TableCell title={t('table.fieldTip')}>
-                  {t('table.field')}
-                </TableCell>
-                <TableCell>{t('table.gauge')}</TableCell>
-                <TableCell>{t('table.icd')}</TableCell>
-                <TableCell>{t('table.particles')}</TableCell>
-                <TableCell title={t('table.ecastTip')}>
-                  {t('table.ecast')}
-                </TableCell>
-                <TableCell title={t('table.qcastTip')}>
-                  {t('table.qcast')}
-                </TableCell>
-                <TableCell title={t('table.flatTip')}>
-                  {t('table.flat')}
-                </TableCell>
+                <TableCell>#</TableCell>
+                <TableCell>{t('steps.char')}</TableCell>
+                <TableCell>{t('steps.action')}</TableCell>
+                <TableCell>{t('steps.params')}</TableCell>
+                <TableCell>{t('steps.repeat')}</TableCell>
                 <TableCell />
               </TableRow>
             </TableHead>
             <TableBody>
-              {sorted.map((h) => {
-                const i = idx.get(h.teamCharId) ?? 0
+              {doc.steps.map((s, i) => {
+                const mi = idx.get(s.teamCharId) ?? 0
+                const m = team.members[mi]
+                const allowed =
+                  s.action === 'wait'
+                    ? ['f']
+                    : (m?.info?.params[s.action] ?? [])
                 return (
-                  <TableRow key={h.id} hover>
-                    <TableCell>
-                      <TextField
-                        size="small"
-                        type="number"
-                        value={h.t}
-                        slotProps={{ htmlInput: { step: 0.05 } }}
-                        sx={{ width: 85, ...small }}
-                        onChange={(e) =>
-                          set(h.id, { t: r2(Math.max(0, +e.target.value)) })
-                        }
-                      />
-                    </TableCell>
+                  <TableRow key={s.id} hover>
+                    <TableCell>{i + 1}</TableCell>
                     <TableCell
-                      sx={{ borderInlineStart: `3px solid ${SLOT_COLORS[i]}` }}
+                      sx={{ borderInlineStart: `3px solid ${SLOT_COLORS[mi]}` }}
                     >
-                      {members[i] && (
-                        <CharIconSide characterKey={members[i].key} />
-                      )}
+                      <Select
+                        size="small"
+                        value={s.teamCharId}
+                        onChange={(e) =>
+                          set(s.id, { teamCharId: e.target.value, params: {} })
+                        }
+                        sx={{ '& .MuiSelect-select': { py: 0.5 } }}
+                      >
+                        {team.members.map((mm) => (
+                          <MenuItem key={mm.teamCharId} value={mm.teamCharId}>
+                            {mm.key}
+                          </MenuItem>
+                        ))}
+                      </Select>
                     </TableCell>
-                    <TableCell sx={{ minWidth: 220 }}>{nameOf(h)}</TableCell>
                     <TableCell>
-                      {h.path.length === 2 && (
-                        <Select
+                      <Select
+                        size="small"
+                        value={s.action}
+                        onChange={(e) =>
+                          set(s.id, {
+                            action: e.target.value as GcAction,
+                            params: {},
+                          })
+                        }
+                        sx={{
+                          minWidth: 120,
+                          '& .MuiSelect-select': { py: 0.5 },
+                        }}
+                      >
+                        {[...(m ? actionsOf(m) : []), 'wait' as GcAction].map(
+                          (a) => (
+                            <MenuItem key={a} value={a}>
+                              {t(`action.${a}`)}
+                            </MenuItem>
+                          )
+                        )}
+                      </Select>
+                    </TableCell>
+                    <TableCell>
+                      <Box sx={{ display: 'flex', gap: 0.5, flexWrap: 'wrap' }}>
+                        {allowed.map((p) => (
+                          <Tooltip
+                            key={p}
+                            title={
+                              s.action === 'wait'
+                                ? t('steps.waitTip')
+                                : (m?.info?.abilities[s.action]?.params[p] ??
+                                  '')
+                            }
+                          >
+                            <TextField
+                              size="small"
+                              type="number"
+                              label={p}
+                              value={s.params[p] ?? ''}
+                              onChange={(e) => {
+                                const { [p]: _, ...rest } = s.params
+                                set(s.id, {
+                                  params:
+                                    e.target.value === ''
+                                      ? rest
+                                      : {
+                                          ...rest,
+                                          [p]: Math.round(+e.target.value),
+                                        },
+                                })
+                              }}
+                              sx={{ width: 100, '& input': { py: 0.5 } }}
+                            />
+                          </Tooltip>
+                        ))}
+                      </Box>
+                    </TableCell>
+                    <TableCell>
+                      {s.action !== 'wait' && (
+                        <TextField
                           size="small"
-                          value={h.reaction}
+                          type="number"
+                          value={s.repeat}
+                          slotProps={{ htmlInput: { min: 1 } }}
                           onChange={(e) =>
-                            set(h.id, {
-                              reaction: e.target.value as RotReaction,
+                            set(s.id, {
+                              repeat: Math.max(1, Math.round(+e.target.value)),
                             })
                           }
-                          sx={{
-                            minWidth: 110,
-                            '& .MuiSelect-select': { py: 0.5 },
-                          }}
-                        >
-                          {(
-                            [
-                              'auto',
-                              'none',
-                              'vaporize',
-                              'melt',
-                              'spread',
-                              'aggravate',
-                            ] as RotReaction[]
-                          ).map((r) => (
-                            <MenuItem key={r} value={r}>
-                              {r === 'auto' || r === 'none'
-                                ? t(`reaction.${r}`)
-                                : r}
-                            </MenuItem>
-                          ))}
-                        </Select>
+                          sx={{ width: 70, '& input': { py: 0.5 } }}
+                        />
                       )}
                     </TableCell>
-                    <TableCell>
-                      <Checkbox
-                        size="small"
-                        checked={h.onField}
-                        onChange={(e) =>
-                          set(h.id, { onField: e.target.checked })
-                        }
-                      />
-                    </TableCell>
-                    <TableCell>
-                      <TextField
-                        size="small"
-                        type="number"
-                        value={h.gauge}
-                        slotProps={{ htmlInput: { step: 0.5 } }}
-                        sx={{ width: 64, ...small }}
-                        onChange={(e) => set(h.id, { gauge: +e.target.value })}
-                      />
-                    </TableCell>
-                    <TableCell>
-                      <TextField
-                        size="small"
-                        value={h.icd}
-                        sx={{ width: 90, ...small }}
-                        onChange={(e) => set(h.id, { icd: e.target.value })}
-                      />
-                    </TableCell>
-                    <TableCell>
-                      <TextField
-                        size="small"
-                        type="number"
-                        value={h.particles}
-                        slotProps={{ htmlInput: { step: 0.5 } }}
-                        sx={{ width: 70, ...small }}
-                        onChange={(e) =>
-                          set(h.id, { particles: +e.target.value })
-                        }
-                      />
-                    </TableCell>
-                    <TableCell>
-                      <Checkbox
-                        size="small"
-                        checked={!!h.skillCast}
-                        onChange={(e) =>
-                          set(h.id, { skillCast: e.target.checked })
-                        }
-                      />
-                    </TableCell>
-                    <TableCell>
-                      <Checkbox
-                        size="small"
-                        checked={!!h.burstCast}
-                        onChange={(e) =>
-                          set(h.id, { burstCast: e.target.checked })
-                        }
-                      />
-                    </TableCell>
-                    <TableCell>
-                      <TextField
-                        size="small"
-                        type="number"
-                        value={h.flatEnergy ?? 0}
-                        slotProps={{ htmlInput: { step: 0.5 } }}
-                        sx={{ width: 70, ...small }}
-                        onChange={(e) =>
-                          set(h.id, { flatEnergy: +e.target.value })
-                        }
-                      />
-                    </TableCell>
                     <TableCell sx={{ whiteSpace: 'nowrap' }}>
-                      <Button
-                        size="small"
-                        sx={{ minWidth: 0, px: 0.5 }}
-                        title={t('table.shift', { dt: '+0.1' })}
-                        onClick={() => shiftFrom(h, 0.1)}
-                      >
-                        +.1
-                      </Button>
-                      <Button
-                        size="small"
-                        sx={{ minWidth: 0, px: 0.5 }}
-                        title={t('table.shift', { dt: '-0.1' })}
-                        onClick={() => shiftFrom(h, -0.1)}
-                      >
-                        −.1
-                      </Button>
                       <IconButton
                         size="small"
-                        title={t('table.duplicate')}
+                        onClick={() => move(i, -1)}
+                        disabled={i === 0}
+                      >
+                        <ArrowUpwardIcon fontSize="inherit" />
+                      </IconButton>
+                      <IconButton
+                        size="small"
+                        onClick={() => move(i, 1)}
+                        disabled={i === doc.steps.length - 1}
+                      >
+                        <ArrowDownwardIcon fontSize="inherit" />
+                      </IconButton>
+                      <IconButton
+                        size="small"
+                        title={t('steps.duplicate')}
                         onClick={() =>
-                          setHits([
-                            ...doc.hits,
-                            {
-                              ...h,
-                              id: uid(),
-                              t: r2(h.t + 0.4),
-                              burstCast: false,
-                              skillCast: false,
-                              group: undefined,
-                            },
+                          setSteps([
+                            ...doc.steps.slice(0, i + 1),
+                            { ...s, id: uid() },
+                            ...doc.steps.slice(i + 1),
                           ])
                         }
                       >
@@ -1237,25 +777,13 @@ function RotationTable({
                       <IconButton
                         size="small"
                         color="error"
-                        title={t('table.delete')}
+                        title={t('steps.delete')}
                         onClick={() =>
-                          setHits(doc.hits.filter((x) => x.id !== h.id))
+                          setSteps(doc.steps.filter((x) => x.id !== s.id))
                         }
                       >
                         <DeleteIcon fontSize="inherit" />
                       </IconButton>
-                      {h.group && (
-                        <IconButton
-                          size="small"
-                          color="error"
-                          title={t('table.deleteGroup')}
-                          onClick={() =>
-                            setHits(doc.hits.filter((x) => x.group !== h.group))
-                          }
-                        >
-                          <DeleteSweepIcon fontSize="inherit" />
-                        </IconButton>
-                      )}
                     </TableCell>
                   </TableRow>
                 )
@@ -1270,69 +798,29 @@ function RotationTable({
 
 // ---------------------------------------------------------------------------
 
-function Results({
-  result,
-  members,
-  names,
-  conds,
-}: {
-  result: RotationResult
-  members: Member[]
-  names: string[]
-  conds: CondEntry[]
-}) {
+function StatsCard({ s, team }: { s: GcStats; team: GcTeam }) {
   const { t } = useTranslation(NS)
-  const [tab, setTab] = useState(0)
   const { gender } = useDBMeta()
-  const max = Math.max(...result.perMember.map((p) => p.dmg), 1)
-  const pct = (v: number, d = 1) => `${fmt(v * 100, d)}%`
-  const lanes: BuffLane[] = useMemo(() => {
-    const by = new Map<string, BuffLane>()
-    for (const w of result.windows) {
-      const id = condId(w.path)
-      const lane: BuffLane = by.get(id) ?? {
-        key: id,
-        label: (
-          <>
-            <Box component="span" sx={{ opacity: 0.6, mr: 0.5 }}>
-              {w.path[0]}
-            </Box>
-            {conds.find((c) => c.id === id)?.name ?? w.path[1]}
-          </>
-        ),
-        spans: [],
-      }
-      lane.spans.push({
-        start: w.start,
-        end: w.end,
-        auto: w.auto,
-        value: w.value,
-      })
-      by.set(id, lane)
-    }
-    return [...by.values()]
-  }, [result.windows, conds])
-
+  const total = s.dps?.mean ?? 0
+  const cdps = s.character_dps ?? []
+  const max = Math.max(...cdps.map((c) => c.mean ?? 0), 1)
+  const warnings = Object.entries(s.warnings ?? {}).filter(([, v]) => v)
   return (
     <CardThemed bgt="light">
-      <CardContent>
+      <CardContent sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
+        <Typography variant="subtitle1">
+          {t('stats.title', { n: s.iterations ?? 0 })}
+        </Typography>
         <Box
           sx={{
             display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))',
             gap: 1,
-            mb: 2,
           }}
         >
           {[
-            [t('results.dps'), fmt(result.dps)],
-            [t('results.total'), fmt(result.total)],
-            [t('results.length'), `${fmt(result.length, 2)}s`],
-            [t('results.hits'), String(result.hits.length)],
-            [
-              t('results.warnings'),
-              result.warnings.length ? `⚠ ${result.warnings.length}` : '✓ 0',
-            ],
+            [t('stats.dps'), `${fmt(total)} ± ${fmt(s.dps?.sd ?? 0)}`],
+            [t('stats.duration'), `${fmt(s.duration?.mean ?? 0, 1)}s`],
           ].map(([k, v]) => (
             <CardThemed key={k} sx={{ p: 1.5 }}>
               <Typography variant="caption" sx={{ opacity: 0.7 }}>
@@ -1342,23 +830,19 @@ function Results({
             </CardThemed>
           ))}
         </Box>
-        {result.perMember.map((p) => (
+        {team.members.map((m, i) => (
           <Box
-            key={p.member}
+            key={m.teamCharId}
             sx={{
               display: 'grid',
-              gridTemplateColumns: '190px 1fr 200px',
+              gridTemplateColumns: '190px 1fr 210px',
               alignItems: 'center',
               gap: 1,
-              mb: 1,
             }}
           >
             <Box sx={{ display: 'flex', alignItems: 'center' }}>
-              <CharIconSide characterKey={members[p.member].key} sideMargin />
-              <CharacterName
-                characterKey={members[p.member].key}
-                gender={gender}
-              />
+              <CharIconSide characterKey={m.key} sideMargin />
+              <CharacterName characterKey={m.key} gender={gender} />
             </Box>
             <Box
               sx={{
@@ -1370,260 +854,473 @@ function Results({
             >
               <Box
                 sx={{
-                  width: `${(p.dmg / max) * 100}%`,
+                  width: `${((cdps[i]?.mean ?? 0) / max) * 100}%`,
                   height: '100%',
-                  bgcolor: SLOT_COLORS[p.member],
+                  bgcolor: SLOT_COLORS[i],
                   borderRadius: 1,
                 }}
               />
             </Box>
             <Typography variant="body2">
-              <b>{fmt(p.dps)}</b> DPS · {pct(p.share)}
+              <b>{fmt(cdps[i]?.mean ?? 0)}</b> DPS ·{' '}
+              {fmt(total ? ((cdps[i]?.mean ?? 0) / total) * 100 : 0, 1)}%
             </Typography>
           </Box>
         ))}
-        {result.warnings.length > 0 && (
-          <Alert severity="warning" sx={{ mt: 1 }}>
-            {result.warnings.map((w) => (
-              <div
-                key={`${w.t}-${w.key}-${w.member}-${JSON.stringify(w.values)}`}
-              >
-                <b>{fmt(w.t, 2)}s</b>
-                {w.member !== undefined && ` · ${names[w.member]}`} —{' '}
-                {t(`warn.${w.key}`, w.values)}
-              </div>
+        <TableContainer>
+          <Table size="small">
+            <TableHead>
+              <TableRow>
+                {[
+                  'char',
+                  'fieldTime',
+                  'endEnergy',
+                  'waitEnergy',
+                  'waitSkill',
+                  'waitBurst',
+                  'waitSwap',
+                ].map((k) => (
+                  <TableCell key={k}>{t(`stats.${k}`)}</TableCell>
+                ))}
+              </TableRow>
+            </TableHead>
+            <TableBody>
+              {team.members.map((m, i) => {
+                const fa = s.failed_actions?.[i] ?? {}
+                return (
+                  <TableRow key={m.teamCharId}>
+                    <TableCell
+                      sx={{ borderInlineStart: `3px solid ${SLOT_COLORS[i]}` }}
+                    >
+                      {m.key}
+                    </TableCell>
+                    <TableCell>
+                      {fmt(s.field_time?.[i]?.mean ?? 0, 2)}s
+                    </TableCell>
+                    <TableCell>
+                      {fmt(s.end_stats?.[i]?.ending_energy?.mean ?? 0, 1)}
+                    </TableCell>
+                    <TableCell>
+                      {fmt(fa['insufficient_energy']?.mean ?? 0, 2)}s
+                    </TableCell>
+                    <TableCell>{fmt(fa['skill_cd']?.mean ?? 0, 2)}s</TableCell>
+                    <TableCell>{fmt(fa['burst_cd']?.mean ?? 0, 2)}s</TableCell>
+                    <TableCell>{fmt(fa['swap_cd']?.mean ?? 0, 2)}s</TableCell>
+                  </TableRow>
+                )
+              })}
+            </TableBody>
+          </Table>
+        </TableContainer>
+        {warnings.length > 0 && (
+          <Alert severity="warning">
+            {warnings.map(([k]) => (
+              <div key={k}>{t(`stats.warn.${k}`, { defaultValue: k })}</div>
             ))}
           </Alert>
         )}
-        <Tabs value={tab} onChange={(_, v) => setTab(v)} sx={{ mt: 2, mb: 1 }}>
-          <Tab label={t('results.timeline')} />
-          <Tab label={t('results.energy')} />
-          <Tab label={t('results.log')} />
-        </Tabs>
-        {tab === 0 && (
-          <Timeline
-            result={result}
-            names={names}
-            colors={SLOT_COLORS}
-            lanes={lanes}
-            hoverHint={t('results.hover')}
-            lanesTitle={t('results.buffLanes')}
-          />
-        )}
-        {tab === 1 && <EnergyTab result={result} names={names} pct={pct} />}
-        {tab === 2 && <HitLogTab result={result} names={names} />}
-        <Typography
-          variant="caption"
-          sx={{ display: 'block', mt: 1, opacity: 0.5 }}
+        <Box
+          sx={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))',
+            gap: 1,
+          }}
         >
-          {t('results.states', { n: result.states })}
-        </Typography>
+          {team.members.map((m, i) => (
+            <CardThemed key={m.teamCharId} sx={{ p: 1 }}>
+              <Typography variant="subtitle2" sx={{ color: SLOT_COLORS[i] }}>
+                {m.key} — {t('stats.sources')}
+              </Typography>
+              {Object.entries(s.source_dps?.[i]?.sources ?? {})
+                .sort((a, b) => (b[1].mean ?? 0) - (a[1].mean ?? 0))
+                .map(([k, v]) => (
+                  <Box
+                    key={k}
+                    sx={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      fontSize: 12,
+                    }}
+                  >
+                    <span>{k}</span>
+                    <span>{fmt(v.mean ?? 0)} DPS</span>
+                  </Box>
+                ))}
+              <Typography variant="subtitle2" sx={{ mt: 1, opacity: 0.8 }}>
+                {t('stats.energySources')}
+              </Typography>
+              {Object.entries(s.total_source_energy?.[i]?.sources ?? {})
+                .sort((a, b) => (b[1].mean ?? 0) - (a[1].mean ?? 0))
+                .map(([k, v]) => (
+                  <Box
+                    key={k}
+                    sx={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      fontSize: 12,
+                    }}
+                  >
+                    <span>{k}</span>
+                    <span>{fmt(v.mean ?? 0, 1)}</span>
+                  </Box>
+                ))}
+            </CardThemed>
+          ))}
+        </Box>
       </CardContent>
     </CardThemed>
   )
 }
 
-function EnergyTab({
-  result,
-  names,
-  pct,
+// ---------------------------------------------------------------------------
+
+function SampleCard({
+  s,
+  doc,
+  update,
 }: {
-  result: RotationResult
-  names: string[]
-  pct: (v: number, d?: number) => string
+  s: ParsedSample
+  doc: RotationDoc
+  update: (p: Partial<RotationDoc>) => void
 }) {
   const { t } = useTranslation(NS)
+  const [tab, setTab] = useState(0)
+  const [loopSel, setLoopSel] = useState(-1)
+  // rotation loops: [start, end) frames
+  const loops = s.loops.map((f, k) => ({
+    start: f,
+    end: s.loops[k + 1] ?? s.endFrame,
+  }))
+  const complete = loops.filter((_, k) => k < loops.length - 1)
+  const avgLen = complete.length
+    ? complete.reduce((a, l) => a + l.end - l.start, 0) / complete.length
+    : 0
+  const range: [number, number] =
+    loopSel >= 0 && loops[loopSel]
+      ? [loops[loopSel].start, loops[loopSel].end]
+      : [0, s.endFrame]
+  const dmgIn = (a: number, b: number) =>
+    s.hits
+      .filter((h) => h.frame >= a && h.frame < b)
+      .reduce((x, h) => x + h.damage, 0)
+  const names = s.team
+
   return (
-    <Box>
-      <TableContainer>
-        <Table size="small">
-          <TableHead>
-            <TableRow>
-              {[
-                'char',
-                'cost',
-                'start',
-                'raw',
-                'withEr',
-                'flat',
-                'total',
-                'end',
-                'er',
-                'erNeeded',
-                'status',
-              ].map((k) => (
-                <TableCell key={k}>{t(`energy.${k}`)}</TableCell>
-              ))}
-            </TableRow>
-          </TableHead>
-          <TableBody>
-            {result.energy.map((e) => {
-              const ok = e.bursts.length
-                ? e.bursts.every((b) => b.ok)
-                : e.total >= e.cost
-              return (
-                <TableRow key={e.member}>
-                  <TableCell
-                    sx={{
-                      borderInlineStart: `3px solid ${SLOT_COLORS[e.member]}`,
-                    }}
-                  >
-                    {names[e.member]}
-                  </TableCell>
-                  <TableCell>{e.cost}</TableCell>
-                  <TableCell>{fmt(e.start, 1)}</TableCell>
-                  <TableCell>{fmt(e.particleRaw, 1)}</TableCell>
-                  <TableCell>{fmt(e.particleGain, 1)}</TableCell>
-                  <TableCell>{fmt(e.flat, 1)}</TableCell>
-                  <TableCell>
-                    <b>{fmt(e.total, 1)}</b> ({pct(e.total / e.cost, 0)})
-                  </TableCell>
-                  <TableCell>
-                    <b>{fmt(e.end, 1)}</b> / {e.cost} ({pct(e.end / e.cost, 0)})
-                  </TableCell>
-                  <TableCell>{pct(e.er, 0)}</TableCell>
-                  <TableCell>
-                    {Number.isFinite(e.erNeeded) ? pct(e.erNeeded, 0) : '—'}
-                  </TableCell>
-                  <TableCell sx={{ color: ok ? 'success.main' : 'error.main' }}>
-                    {ok ? t('energy.ok') : t('energy.bad')}
-                  </TableCell>
-                </TableRow>
-              )
+    <CardThemed bgt="light">
+      <CardContent sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
+        <Typography variant="subtitle1">
+          {t('sample.title', { seed: doc.seed })}
+        </Typography>
+        <Typography variant="caption" sx={{ opacity: 0.7 }}>
+          {t('sample.hint')}
+        </Typography>
+        <Box
+          sx={{
+            display: 'flex',
+            gap: 1,
+            alignItems: 'center',
+            flexWrap: 'wrap',
+          }}
+        >
+          <Typography variant="body2">
+            {t('sample.loops', {
+              n: complete.length,
+              len: fmt(sec(avgLen), 2),
             })}
-          </TableBody>
-        </Table>
-      </TableContainer>
-      <Typography
-        variant="caption"
-        sx={{ display: 'block', my: 1, opacity: 0.7 }}
-      >
-        {t('energy.note')}
-      </Typography>
-      <Box
-        sx={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fill, minmax(230px, 1fr))',
-          gap: 1,
-          mb: 1,
-        }}
-      >
-        {result.energy.map((e) => (
-          <CardThemed key={e.member} sx={{ p: 1 }}>
-            <Typography
-              variant="subtitle2"
-              sx={{ color: SLOT_COLORS[e.member] }}
+          </Typography>
+          <Select
+            size="small"
+            value={loopSel}
+            onChange={(e) => setLoopSel(+e.target.value)}
+            sx={{ minWidth: 200 }}
+          >
+            <MenuItem value={-1}>{t('sample.whole')}</MenuItem>
+            {loops.map((l, k) => (
+              <MenuItem key={l.start} value={k}>
+                {t('sample.loopN', {
+                  n: k + 1,
+                  from: fmt(sec(l.start), 2),
+                  len: fmt(sec(l.end - l.start), 2),
+                })}
+              </MenuItem>
+            ))}
+          </Select>
+          <Button
+            size="small"
+            onClick={() =>
+              update({ seed: String(Math.floor(Math.random() * 1e9)) })
+            }
+          >
+            {t('sample.newSeed')}
+          </Button>
+        </Box>
+        {loops.length > 0 && (
+          <TableContainer sx={{ maxHeight: 220 }}>
+            <Table size="small" stickyHeader>
+              <TableHead>
+                <TableRow>
+                  {['loop', 'start', 'length', 'damage', 'dps'].map((k) => (
+                    <TableCell key={k}>{t(`sample.col.${k}`)}</TableCell>
+                  ))}
+                  {names.map((nm, i) => (
+                    <TableCell key={nm} sx={{ color: SLOT_COLORS[i] }}>
+                      {t('sample.col.burstEnergy', { name: nm })}
+                    </TableCell>
+                  ))}
+                </TableRow>
+              </TableHead>
+              <TableBody>
+                {loops.map((l, k) => {
+                  const dmg = dmgIn(l.start, l.end)
+                  return (
+                    <TableRow
+                      key={l.start}
+                      hover
+                      selected={k === loopSel}
+                      onClick={() => setLoopSel(k)}
+                      sx={{ cursor: 'pointer' }}
+                    >
+                      <TableCell>
+                        {k + 1}
+                        {k === loops.length - 1
+                          ? ` (${t('sample.partial')})`
+                          : ''}
+                      </TableCell>
+                      <TableCell>{fmt(sec(l.start), 2)}s</TableCell>
+                      <TableCell>
+                        {fmt(sec(l.end - l.start), 2)}s ({l.end - l.start}f)
+                      </TableCell>
+                      <TableCell>{fmt(dmg)}</TableCell>
+                      <TableCell>
+                        {fmt(l.end > l.start ? dmg / sec(l.end - l.start) : 0)}
+                      </TableCell>
+                      {names.map((nm, i) => (
+                        <TableCell key={nm}>
+                          {s.bursts
+                            .filter(
+                              (b) =>
+                                b.member === i &&
+                                b.frame >= l.start &&
+                                b.frame < l.end
+                            )
+                            .map((b) => `${fmt(b.energy, 1)}/${b.max}`)
+                            .join(', ')}
+                        </TableCell>
+                      ))}
+                    </TableRow>
+                  )
+                })}
+              </TableBody>
+            </Table>
+          </TableContainer>
+        )}
+        <Tabs value={tab} onChange={(_, v) => setTab(v)}>
+          <Tab label={t('sample.tab.timeline')} />
+          <Tab label={t('sample.tab.energy')} />
+          <Tab label={t('sample.tab.buffs')} />
+          <Tab label={t('sample.tab.actions')} />
+          <Tab label={t('sample.tab.hits')} />
+        </Tabs>
+        {tab === 0 && (
+          <Timeline
+            s={s}
+            range={range}
+            hoverHint={t('sample.hover')}
+            buffTitle={t('sample.tab.buffs')}
+          />
+        )}
+        {tab === 1 && (
+          <Box>
+            <EnergyChart s={s} range={range} />
+            <Box
+              sx={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))',
+                gap: 1,
+                mt: 1,
+              }}
             >
-              {names[e.member]} — {t('energy.sources')}
-            </Typography>
-            {Object.entries(e.sources)
-              .sort((a, b) => b[1] - a[1])
-              .map(([k, v]) => (
-                <Box
-                  key={k}
-                  sx={{
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    fontSize: 12,
-                  }}
-                >
-                  <span>{k}</span>
-                  <span>{fmt(v, 1)}</span>
-                </Box>
+              {names.map((nm, i) => (
+                <CardThemed key={nm} sx={{ p: 1 }}>
+                  <Typography
+                    variant="subtitle2"
+                    sx={{ color: SLOT_COLORS[i] }}
+                  >
+                    {nm} — {t('stats.energySources')}
+                  </Typography>
+                  {Object.entries(s.energySources[i] ?? {})
+                    .sort((a, b) => b[1] - a[1])
+                    .map(([k, v]) => (
+                      <Box
+                        key={k}
+                        sx={{
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          fontSize: 12,
+                        }}
+                      >
+                        <span>{k}</span>
+                        <span>{fmt(v, 1)}</span>
+                      </Box>
+                    ))}
+                </CardThemed>
               ))}
-            {e.locked > 0.05 && (
-              <Box
-                sx={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  fontSize: 12,
-                  opacity: 0.6,
-                }}
-              >
-                <span>{t('energy.locked')}</span>
-                <span>{fmt(e.locked, 1)}</span>
-              </Box>
-            )}
-            {e.wasted > 0.05 && (
-              <Box
-                sx={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  fontSize: 12,
-                  opacity: 0.6,
-                }}
-              >
-                <span>{t('energy.wasted')}</span>
-                <span>{fmt(e.wasted, 1)}</span>
-              </Box>
-            )}
-          </CardThemed>
-        ))}
-      </Box>
-      <EnergyChart result={result} names={names} colors={SLOT_COLORS} />
-    </Box>
+            </Box>
+          </Box>
+        )}
+        {tab === 2 && <BuffTable s={s} range={range} />}
+        {tab === 3 && (
+          <TableContainer sx={{ maxHeight: 480 }}>
+            <Table size="small" stickyHeader>
+              <TableHead>
+                <TableRow>
+                  {['start', 'char', 'action', 'frames', 'end'].map((k) => (
+                    <TableCell key={k}>{t(`sample.act.${k}`)}</TableCell>
+                  ))}
+                </TableRow>
+              </TableHead>
+              <TableBody>
+                {s.actions
+                  .filter((a) => a.start >= range[0] && a.start < range[1])
+                  .map((a) => {
+                    const waits = s.notReady.filter(
+                      (r) => r.frame >= a.start && r.frame < a.end
+                    ).length
+                    return (
+                      <TableRow key={a.start}>
+                        <TableCell>{fmt(sec(a.start), 2)}s</TableCell>
+                        <TableCell sx={{ color: SLOT_COLORS[a.member] }}>
+                          {names[a.member]}
+                        </TableCell>
+                        <TableCell>{a.label}</TableCell>
+                        <TableCell>
+                          {a.end - a.start}f ({fmt(sec(a.end - a.start), 2)}s)
+                          {waits > 0 && (
+                            <Chip
+                              size="small"
+                              color="error"
+                              label={t('sample.act.waited')}
+                              sx={{ ml: 1, height: 18 }}
+                            />
+                          )}
+                        </TableCell>
+                        <TableCell>{fmt(sec(a.end), 2)}s</TableCell>
+                      </TableRow>
+                    )
+                  })}
+              </TableBody>
+            </Table>
+          </TableContainer>
+        )}
+        {tab === 4 && (
+          <TableContainer sx={{ maxHeight: 480 }}>
+            <Table size="small" stickyHeader>
+              <TableHead>
+                <TableRow>
+                  {[
+                    'time',
+                    'char',
+                    'abil',
+                    'ele',
+                    'reaction',
+                    'crit',
+                    'dmg',
+                  ].map((k) => (
+                    <TableCell key={k}>{t(`sample.hit.${k}`)}</TableCell>
+                  ))}
+                </TableRow>
+              </TableHead>
+              <TableBody>
+                {s.hits
+                  .filter((h) => h.frame >= range[0] && h.frame < range[1])
+                  .map((h, k) => (
+                    // biome-ignore lint/suspicious/noArrayIndexKey: hits have no id
+                    <TableRow key={`${h.frame}-${k}`}>
+                      <TableCell>{fmt(sec(h.frame), 2)}s</TableCell>
+                      <TableCell sx={{ color: SLOT_COLORS[h.member] }}>
+                        {names[h.member] ?? '—'}
+                      </TableCell>
+                      <TableCell>{h.abil}</TableCell>
+                      <TableCell>{h.ele}</TableCell>
+                      <TableCell>
+                        {[h.amp, h.cata].filter(Boolean).join(' ')}
+                      </TableCell>
+                      <TableCell>{h.crit ? '✓' : ''}</TableCell>
+                      <TableCell>
+                        <b>{fmt(h.damage)}</b>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+              </TableBody>
+            </Table>
+          </TableContainer>
+        )}
+      </CardContent>
+    </CardThemed>
   )
 }
 
-function HitLogTab({
-  result,
-  names,
-}: {
-  result: RotationResult
-  names: string[]
-}) {
+function BuffTable({ s, range }: { s: ParsedSample; range: [number, number] }) {
   const { t } = useTranslation(NS)
+  const [f0, f1] = range
+  const rows = new Map<
+    string,
+    {
+      member: number
+      key: string
+      count: number
+      uptime: number
+      refreshed: number
+    }
+  >()
+  for (const b of s.statuses) {
+    const a = Math.max(b.start, f0)
+    const e = Math.min(b.end, f1)
+    if (e <= a) continue
+    const id = `${b.member}|${b.key}`
+    const r = rows.get(id) ?? {
+      member: b.member,
+      key: b.key,
+      count: 0,
+      uptime: 0,
+      refreshed: 0,
+    }
+    r.count++
+    r.uptime += e - a
+    r.refreshed += b.refreshed
+    rows.set(id, r)
+  }
+  const span = Math.max(1, f1 - f0)
   return (
-    <TableContainer sx={{ maxHeight: 520 }}>
+    <TableContainer sx={{ maxHeight: 480 }}>
       <Table size="small" stickyHeader>
         <TableHead>
           <TableRow>
-            {[
-              'time',
-              'char',
-              'hit',
-              'ele',
-              'applied',
-              'reaction',
-              'active',
-              'dmg',
-            ].map((k) => (
-              <TableCell key={k}>{t(`log.${k}`)}</TableCell>
+            {['owner', 'key', 'count', 'refreshed', 'uptime'].map((k) => (
+              <TableCell key={k}>{t(`sample.buff.${k}`)}</TableCell>
             ))}
           </TableRow>
         </TableHead>
         <TableBody>
-          {result.hits.map((h) => (
-            <TableRow
-              key={h.id}
-              sx={h.isReaction ? { '& td': { color: '#d7c4ff' } } : undefined}
-            >
-              <TableCell>{fmt(h.t, 2)}</TableCell>
-              <TableCell>{names[h.member]}</TableCell>
-              <TableCell>
-                {h.label}
-                {h.auto && (
-                  <Chip
-                    size="small"
-                    label={t('log.auto')}
-                    sx={{ ml: 1, height: 18 }}
-                  />
-                )}
-              </TableCell>
-              <TableCell>
-                <Box component="span" sx={{ color: ELE_COLOR[h.ele] }}>
-                  ●
-                </Box>{' '}
-                {h.ele}
-              </TableCell>
-              <TableCell>{h.applied ? '✓' : ''}</TableCell>
-              <TableCell>{h.reaction ?? ''}</TableCell>
-              <TableCell>{names[h.active]}</TableCell>
-              <TableCell>
-                <b>{fmt(h.dmg)}</b>
-              </TableCell>
-            </TableRow>
-          ))}
+          {[...rows.values()]
+            .sort((a, b) => b.uptime - a.uptime)
+            .map((r) => (
+              <TableRow key={`${r.member}|${r.key}`}>
+                <TableCell
+                  sx={{
+                    color: r.member >= 0 ? SLOT_COLORS[r.member] : undefined,
+                  }}
+                >
+                  {r.member >= 0 ? s.team[r.member] : t('sample.buff.global')}
+                </TableCell>
+                <TableCell>{r.key}</TableCell>
+                <TableCell>{r.count}</TableCell>
+                <TableCell>{r.refreshed}</TableCell>
+                <TableCell>
+                  {fmt(sec(r.uptime), 2)}s ({fmt((r.uptime / span) * 100, 0)}%)
+                </TableCell>
+              </TableRow>
+            ))}
         </TableBody>
       </Table>
     </TableContainer>

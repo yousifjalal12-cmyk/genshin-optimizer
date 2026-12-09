@@ -70,4 +70,4 @@ vitest.config.*.timestamp*
 .github/instructions/nx.instructions.md
 
 .nx/polygraph
-.nx/self-healing
+.nx/self-healing.gcsim-src/

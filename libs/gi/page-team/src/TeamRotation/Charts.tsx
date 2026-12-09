@@ -1,9 +1,8 @@
 import { Box, Typography } from '@mui/material'
-import { type ReactNode, useState } from 'react'
-import type { Ele } from './aura'
-import type { RotationResult } from './calc'
+import { useState } from 'react'
+import type { ParsedSample } from './gcsim/sample'
 
-export const ELE_COLOR: Record<Ele, string> = {
+export const ELE_COLOR: Record<string, string> = {
   pyro: '#ff8a5c',
   hydro: '#5cc8ff',
   electro: '#c79bff',
@@ -13,81 +12,120 @@ export const ELE_COLOR: Record<Ele, string> = {
   dendro: '#a3e635',
   physical: '#cfcfcf',
 }
+export const SLOT_COLORS = ['#338ced', '#e76624', '#00a888', '#d28e05']
 
-const fmt = (n: number, d = 0) =>
+export const fmt = (n: number, d = 0) =>
   Number.isFinite(n)
     ? n.toLocaleString('en-US', {
         maximumFractionDigits: d,
         minimumFractionDigits: d,
       })
     : '∞'
+/** gcsim runs at 60 frames per second */
+export const sec = (f: number) => f / 60
+
+const ACTION_COLOR: Record<string, string> = {
+  skill: '#2e7d32',
+  burst: '#b7791f',
+  attack: '#3b4a63',
+  charge: '#2b6cb0',
+  aim: '#2b6cb0',
+  high_plunge: '#553c9a',
+  low_plunge: '#553c9a',
+  dash: '#4a5568',
+  jump: '#4a5568',
+  walk: '#4a5568',
+}
 
 interface Props {
-  result: RotationResult
-  names: string[]
-  colors: string[]
+  s: ParsedSample
+  /** [from, to] frames to show */
+  range: [number, number]
+  hoverHint: string
+  buffTitle: string
 }
 
-export interface BuffLane {
-  key: string
-  label: ReactNode
-  spans: { start: number; end: number; auto: boolean; value: string }[]
-}
-
-export function Timeline({
-  result,
-  names,
-  colors,
-  lanes = [],
-  hoverHint,
-  lanesTitle,
-}: Props & { lanes?: BuffLane[]; hoverHint: string; lanesTitle: string }) {
-  const [hover, setHover] = useState<string>('')
+export function Timeline({ s, range, hoverHint, buffTitle }: Props) {
+  const [hover, setHover] = useState('')
+  const [f0, f1] = range
   const W = 1000
-  const padL = 110
-  const padR = 16
-  const L = Math.max(result.length, ...result.hits.map((h) => h.t)) + 0.3
-  const x = (t: number) => padL + (t / L) * (W - padL - padR)
-  const laneH = 44
-  const H = names.length * laneH + 28
-  const maxHit = Math.max(...result.hits.map((h) => h.dmg), 1)
-  // on-field segments from swaps
-  const segs: { from: number; to: number; m: number }[] = []
-  result.swaps.forEach((s, i) => {
-    const next = result.swaps[i + 1]?.t ?? L
-    segs.push({ from: s.t, to: next, m: s.to })
-  })
+  const padL = 120
+  const padR = 12
+  const span = Math.max(1, f1 - f0)
+  const x = (f: number) =>
+    padL + ((Math.min(Math.max(f, f0), f1) - f0) / span) * (W - padL - padR)
+  const laneH = 46
+  const H = s.team.length * laneH + 24
+  const inRange = <T extends { frame: number }>(a: T[]) =>
+    a.filter((e) => e.frame >= f0 && e.frame <= f1)
+  const hits = inRange(s.hits)
+  const maxHit = Math.max(...hits.map((h) => h.damage), 1)
+  // on-field stints from swaps
+  const stints: { from: number; to: number; m: number }[] = []
+  const firstActor = s.actions[0]?.member ?? 0
+  let cur = firstActor
+  let from = 0
+  for (const sw of s.swaps) {
+    stints.push({ from, to: sw.frame, m: cur })
+    cur = sw.to
+    from = sw.frame
+  }
+  stints.push({ from, to: s.endFrame, m: cur })
+  const stepSec = span / 60 > 40 ? 5 : span / 60 > 15 ? 2 : 1
+  const ticks: number[] = []
+  for (
+    let t = Math.ceil(sec(f0) / stepSec) * stepSec;
+    t <= sec(f1);
+    t += stepSec
+  )
+    ticks.push(t)
+
+  // buff lanes
+  const buffs = s.statuses.filter((b) => b.end >= f0 && b.start <= f1)
+  const laneKeys = [...new Set(buffs.map((b) => `${b.member}|${b.key}`))]
+
   return (
     <Box>
       <Typography variant="caption" sx={{ minHeight: 20, display: 'block' }}>
         {hover || hoverHint}
       </Typography>
       <svg viewBox={`0 0 ${W} ${H}`} width="100%" style={{ display: 'block' }}>
-        {Array.from({ length: Math.floor(L) + 1 }, (_, t) => (
+        <title>timeline</title>
+        {ticks.map((t) => (
           <g key={t}>
-            <line x1={x(t)} x2={x(t)} y1={0} y2={H - 18} stroke="#ffffff14" />
-            {t % 2 === 0 && (
-              <text
-                x={x(t)}
-                y={H - 4}
-                fill="#999"
-                fontSize={11}
-                textAnchor="middle"
-              >
-                {t}s
-              </text>
-            )}
+            <line
+              x1={x(t * 60)}
+              x2={x(t * 60)}
+              y1={0}
+              y2={H - 18}
+              stroke="#ffffff14"
+            />
+            <text
+              x={x(t * 60)}
+              y={H - 4}
+              fill="#999"
+              fontSize={11}
+              textAnchor="middle"
+            >
+              {t}s
+            </text>
           </g>
         ))}
-        <line
-          x1={x(result.length)}
-          x2={x(result.length)}
-          y1={0}
-          y2={H - 18}
-          stroke="#f0b429"
-          strokeDasharray="4 4"
-        />
-        {names.map((nm, i) => (
+        {s.loops
+          .filter((f) => f >= f0 && f <= f1)
+          .map((f) => (
+            <line
+              key={`loop${f}`}
+              x1={x(f)}
+              x2={x(f)}
+              y1={0}
+              y2={H - 18}
+              stroke="#f0b429"
+              strokeDasharray="4 4"
+            />
+          ))}
+        {s.team.map((_, i) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: lanes are team slots
           <g key={i} transform={`translate(0, ${i * laneH})`}>
             <text
               x={6}
@@ -97,7 +135,7 @@ export function Timeline({
               fontWeight={600}
               dominantBaseline="middle"
             >
-              {nm}
+              {s.team[i]}
             </text>
             <line
               x1={padL}
@@ -106,153 +144,189 @@ export function Timeline({
               y2={laneH - 2}
               stroke="#ffffff22"
             />
-            {segs
-              .filter((s) => s.m === i)
-              .map((s, k) => (
+            {stints
+              .filter((st) => st.m === i && st.to >= f0 && st.from <= f1)
+              .map((st) => (
                 <rect
-                  key={k}
-                  x={x(s.from)}
+                  key={`st${st.from}`}
+                  x={x(st.from)}
                   y={2}
-                  width={Math.max(1, x(s.to) - x(s.from))}
+                  width={Math.max(1, x(st.to) - x(st.from))}
                   height={laneH - 6}
-                  fill={colors[i]}
+                  fill={SLOT_COLORS[i]}
                   opacity={0.12}
                 />
               ))}
-            {result.hits
+            {s.actions
+              .filter((a) => a.member === i && a.end >= f0 && a.start <= f1)
+              .map((a) => (
+                // biome-ignore lint/a11y/noStaticElementInteractions: hover only updates the caption above the chart
+                <rect
+                  key={`a${a.start}`}
+                  x={x(a.start)}
+                  y={4}
+                  width={Math.max(1.5, x(a.end) - x(a.start) - 0.5)}
+                  height={12}
+                  rx={2}
+                  fill={ACTION_COLOR[a.action] ?? '#4a5568'}
+                  onMouseEnter={() =>
+                    setHover(
+                      `${fmt(sec(a.start), 2)}s → ${fmt(sec(a.end), 2)}s · ${s.team[i]} ${a.label} · ${a.end - a.start}f`
+                    )
+                  }
+                />
+              ))}
+            {hits
               .filter((h) => h.member === i)
               .map((h, k) => {
-                const hh = 5 + (h.dmg / maxHit) * (laneH - 12)
+                const hh = 4 + (h.damage / maxHit) * (laneH - 24)
                 return (
                   // biome-ignore lint/a11y/noStaticElementInteractions: hover only updates the caption above the chart
                   <rect
-                    key={k}
-                    x={x(h.t) - 1.5}
+                    // biome-ignore lint/suspicious/noArrayIndexKey: several hits can share a frame
+                    key={`h${h.frame}-${k}`}
+                    x={x(h.frame) - 1}
                     y={laneH - 4 - hh}
-                    width={3}
+                    width={2.5}
                     height={hh}
-                    fill={h.isReaction ? '#ffffff' : ELE_COLOR[h.ele]}
+                    fill={ELE_COLOR[h.ele] ?? '#fff'}
                     onMouseEnter={() =>
                       setHover(
-                        `${fmt(h.t, 2)}s · ${nm} · ${h.label} · ${fmt(h.dmg)}${h.reaction ? ` (${h.reaction})` : ''}`
+                        `${fmt(sec(h.frame), 2)}s · ${s.team[i]} · ${h.abil} · ${fmt(h.damage)}${h.crit ? ' (crit)' : ''}${h.amp ? ` · ${h.amp}` : ''}${h.cata ? ` · ${h.cata}` : ''}`
                       )
                     }
                   />
                 )
               })}
+            {s.notReady
+              .filter((r) => r.member === i && r.frame >= f0 && r.frame <= f1)
+              .map((r) => (
+                // biome-ignore lint/a11y/noStaticElementInteractions: hover only updates the caption above the chart
+                <circle
+                  key={`nr${r.frame}`}
+                  cx={x(r.frame)}
+                  cy={laneH - 8}
+                  r={3}
+                  fill="#ff6b6b"
+                  onMouseEnter={() =>
+                    setHover(`${fmt(sec(r.frame), 2)}s · ${r.msg}`)
+                  }
+                />
+              ))}
           </g>
         ))}
       </svg>
-      {lanes.length > 0 && (
+      {laneKeys.length > 0 && (
         <Box sx={{ mt: 1 }}>
           <Typography variant="caption" sx={{ opacity: 0.7 }}>
-            {lanesTitle}
+            {buffTitle}
           </Typography>
-          {lanes.map((lane) => (
-            <Box
-              key={lane.key}
-              sx={{
-                display: 'flex',
-                alignItems: 'center',
-                height: 18,
-                fontSize: 11,
-              }}
-            >
+          {laneKeys.map((lk) => {
+            const [m, key] = lk.split('|')
+            const mi = +m
+            return (
               <Box
+                key={lk}
                 sx={{
-                  width: `${(padL / W) * 100}%`,
-                  pr: 1,
-                  overflow: 'hidden',
-                  whiteSpace: 'nowrap',
-                  textOverflow: 'ellipsis',
-                  opacity: 0.8,
+                  display: 'flex',
+                  alignItems: 'center',
+                  height: 16,
+                  fontSize: 11,
                 }}
               >
-                {lane.label}
+                <Box
+                  sx={{
+                    width: `${(padL / W) * 100}%`,
+                    pr: 1,
+                    overflow: 'hidden',
+                    whiteSpace: 'nowrap',
+                    textOverflow: 'ellipsis',
+                    opacity: 0.85,
+                  }}
+                  title={key}
+                >
+                  {mi >= 0 ? `${s.team[mi]} · ` : ''}
+                  {key}
+                </Box>
+                <Box
+                  sx={{
+                    position: 'relative',
+                    width: `${((W - padL - padR) / W) * 100}%`,
+                    height: 11,
+                  }}
+                >
+                  {buffs
+                    .filter((b) => `${b.member}|${b.key}` === lk)
+                    .map((b) => (
+                      <Box
+                        key={`${b.start}`}
+                        onMouseEnter={() =>
+                          setHover(
+                            `${key} · ${fmt(sec(b.start), 2)}s → ${fmt(sec(b.end), 2)}s (${fmt(sec(b.end - b.start), 2)}s)${b.refreshed ? ` · refreshed ×${b.refreshed}` : ''}`
+                          )
+                        }
+                        sx={{
+                          position: 'absolute',
+                          left: `${((Math.max(b.start, f0) - f0) / span) * 100}%`,
+                          width: `${(Math.max(1, Math.min(b.end, f1) - Math.max(b.start, f0)) / span) * 100}%`,
+                          height: '100%',
+                          borderRadius: 1,
+                          bgcolor: mi >= 0 ? SLOT_COLORS[mi] : '#9e9e9e',
+                          opacity: 0.6,
+                        }}
+                      />
+                    ))}
+                </Box>
               </Box>
-              <Box
-                sx={{
-                  position: 'relative',
-                  width: `${((W - padL - padR) / W) * 100}%`,
-                  height: 12,
-                }}
-              >
-                {lane.spans.map((sp, k) => (
-                  <Box
-                    // biome-ignore lint/suspicious/noArrayIndexKey: spans have no id
-                    key={k}
-                    title={`${fmt(sp.start, 2)}s – ${fmt(sp.end, 2)}s · ${sp.value}`}
-                    onMouseEnter={() =>
-                      setHover(
-                        `${fmt(sp.start, 2)}s – ${fmt(sp.end, 2)}s · ${sp.value}`
-                      )
-                    }
-                    sx={{
-                      position: 'absolute',
-                      left: `${(Math.max(0, sp.start) / L) * 100}%`,
-                      width: `${(Math.max(0.05, Math.min(sp.end, L) - Math.max(0, sp.start)) / L) * 100}%`,
-                      height: '100%',
-                      borderRadius: 1,
-                      bgcolor: sp.auto
-                        ? 'rgba(51,140,237,0.55)'
-                        : 'rgba(210,142,5,0.6)',
-                    }}
-                  />
-                ))}
-              </Box>
-            </Box>
-          ))}
+            )
+          })}
         </Box>
       )}
     </Box>
   )
 }
 
-export function EnergyChart({ result, names, colors }: Props) {
-  const [ht, setHt] = useState<number | null>(null)
+export function EnergyChart({
+  s,
+  range,
+}: {
+  s: ParsedSample
+  range: [number, number]
+}) {
+  const [hf, setHf] = useState<number | null>(null)
+  const [f0, f1] = range
   const W = 1000
-  const H = 240
+  const H = 230
   const padL = 46
   const padR = 110
   const padT = 12
   const padB = 24
-  const L = Math.max(
-    result.length,
-    ...result.energy.flatMap((e) => e.series.map((p) => p.t))
-  )
-  const x = (t: number) => padL + (t / L) * (W - padL - padR)
-  const y = (f: number) => padT + (1 - Math.min(1, f)) * (H - padT - padB)
-  // cheap to recompute: no memo needed
-  const paths = result.energy.map((e) => {
-    let d = ''
-    let prev: number | null = null
-    for (const p of e.series) {
-      const f = p.e / e.cost
-      d +=
-        prev === null
-          ? `M${x(p.t)},${y(f)}`
-          : ` L${x(p.t)},${y(prev)} L${x(p.t)},${y(f)}`
-      prev = f
-    }
-    if (prev !== null) d += ` L${x(L)},${y(prev)}`
-    return d
-  })
-  const valueAt = (s: { t: number; e: number }[], t: number) => {
-    let v = s[0]?.e ?? 0
-    for (const p of s) {
-      if (p.t <= t) v = p.e
+  const span = Math.max(1, f1 - f0)
+  const x = (f: number) =>
+    padL + ((Math.min(Math.max(f, f0), f1) - f0) / span) * (W - padL - padR)
+  const y = (v: number) =>
+    padT + (1 - Math.min(1, Math.max(0, v))) * (H - padT - padB)
+  const frac = (i: number, e: number) =>
+    s.maxEnergy[i] ? e / s.maxEnergy[i] : 0
+  const valueAt = (i: number, f: number) => {
+    let v = 0
+    for (const p of s.energy[i]) {
+      if (p.frame <= f) v = p.energy
       else break
     }
     return v
   }
-  const labels = result.energy
-    .map((e) => {
-      const f = (e.series[e.series.length - 1]?.e ?? 0) / e.cost
-      return { m: e.member, f, yy: y(f) }
-    })
-    .sort((a, b) => a.yy - b.yy)
-  for (let i = 1; i < labels.length; i++)
-    labels[i].yy = Math.max(labels[i].yy, labels[i - 1].yy + 14)
+  const path = (i: number) => {
+    let d = `M${x(f0)},${y(frac(i, valueAt(i, f0)))}`
+    let prev = frac(i, valueAt(i, f0))
+    for (const p of s.energy[i]) {
+      if (p.frame < f0 || p.frame > f1) continue
+      const v = frac(i, p.energy)
+      d += ` L${x(p.frame)},${y(prev)} L${x(p.frame)},${y(v)}`
+      prev = v
+    }
+    return `${d} L${x(f1)},${y(prev)}`
+  }
   return (
     <Box>
       <Box
@@ -264,14 +338,14 @@ export function EnergyChart({ result, names, colors }: Props) {
           mb: 0.5,
         }}
       >
-        {names.map((nm, i) => (
-          <span key={i}>
+        {s.team.map((nm, i) => (
+          <span key={nm}>
             <span
               style={{
                 display: 'inline-block',
                 width: 12,
                 height: 3,
-                background: colors[i],
+                background: SLOT_COLORS[i],
                 marginInlineEnd: 4,
                 verticalAlign: 'middle',
               }}
@@ -279,11 +353,13 @@ export function EnergyChart({ result, names, colors }: Props) {
             {nm}
           </span>
         ))}
-        {ht !== null && (
+        {hf !== null && (
           <span style={{ opacity: 0.7 }}>
-            @ {fmt(ht, 2)}s:{' '}
-            {result.energy
-              .map((e) => `${names[e.member]} ${fmt(valueAt(e.series, ht), 1)}`)
+            @ {fmt(sec(hf), 2)}s:{' '}
+            {s.team
+              .map(
+                (nm, i) => `${nm} ${fmt(valueAt(i, hf), 1)}/${s.maxEnergy[i]}`
+              )
               .join(' · ')}
           </span>
         )}
@@ -295,80 +371,81 @@ export function EnergyChart({ result, names, colors }: Props) {
         onMouseMove={(ev) => {
           const r = ev.currentTarget.getBoundingClientRect()
           const px = ((ev.clientX - r.left) / r.width) * W
-          const t = ((px - padL) / (W - padL - padR)) * L
-          setHt(t >= 0 && t <= L ? t : null)
+          const f = f0 + ((px - padL) / (W - padL - padR)) * span
+          setHf(f >= f0 && f <= f1 ? f : null)
         }}
-        onMouseLeave={() => setHt(null)}
+        onMouseLeave={() => setHf(null)}
       >
-        {[0, 0.25, 0.5, 0.75, 1].map((f) => (
-          <g key={f}>
+        <title>energy</title>
+        {[0, 0.25, 0.5, 0.75, 1].map((v) => (
+          <g key={v}>
             <line
               x1={padL}
               x2={W - padR}
-              y1={y(f)}
-              y2={y(f)}
+              y1={y(v)}
+              y2={y(v)}
               stroke="#ffffff14"
             />
             <text
               x={padL - 6}
-              y={y(f)}
+              y={y(v)}
               fill="#999"
               fontSize={11}
               textAnchor="end"
               dominantBaseline="middle"
             >
-              {f * 100}%
+              {v * 100}%
             </text>
           </g>
         ))}
-        {Array.from({ length: Math.floor(L / 2) + 1 }, (_, i) => i * 2).map(
-          (t) => (
-            <text
-              key={t}
-              x={x(t)}
-              y={H - 6}
-              fill="#999"
-              fontSize={11}
-              textAnchor="middle"
-            >
-              {t}s
-            </text>
-          )
-        )}
-        {paths.map((d, i) => (
-          <path key={i} d={d} fill="none" stroke={colors[i]} strokeWidth={2} />
+        {s.team.map((nm, i) => (
+          <path
+            key={nm}
+            d={path(i)}
+            fill="none"
+            stroke={SLOT_COLORS[i]}
+            strokeWidth={2}
+          />
         ))}
-        {labels.map(({ m, f, yy }) => (
-          <text
-            key={m}
-            x={W - padR + 6}
-            y={yy}
-            fill="#eee"
-            fontSize={11}
-            dominantBaseline="middle"
-          >
-            {names[m]} {fmt(f * 100)}%
-          </text>
-        ))}
-        {result.energy.flatMap((e) =>
-          e.bursts.map((b, k) => (
+        {s.bursts
+          .filter((b) => b.frame >= f0 && b.frame <= f1)
+          .map((b) => (
             <circle
-              key={`${e.member}-${k}`}
-              cx={x(b.t)}
-              cy={y(b.energy / e.cost)}
+              key={`${b.member}-${b.frame}`}
+              cx={x(b.frame)}
+              cy={y(b.max ? b.energy / b.max : 0)}
               r={4.5}
-              fill={colors[e.member]}
+              fill={SLOT_COLORS[b.member]}
               stroke="#111"
               strokeWidth={2}
             >
-              <title>{`${names[e.member]} Q @ ${fmt(b.t, 2)}s — ${fmt(b.energy, 1)}/${e.cost}`}</title>
+              <title>{`${s.team[b.member]} Q @ ${fmt(sec(b.frame), 2)}s — ${fmt(b.energy, 1)}/${b.max}`}</title>
             </circle>
+          ))}
+        {(() => {
+          const items = s.team
+            .map((nm, i) => ({ nm, i, v: frac(i, valueAt(i, f1)) }))
+            .map((o) => ({ ...o, yy: y(o.v) }))
+            .sort((a, b) => a.yy - b.yy)
+          for (let k = 1; k < items.length; k++)
+            items[k].yy = Math.max(items[k].yy, items[k - 1].yy + 14)
+          return items.map((o) => (
+            <text
+              key={o.nm}
+              x={W - padR + 6}
+              y={o.yy}
+              fill="#eee"
+              fontSize={11}
+              dominantBaseline="middle"
+            >
+              {o.nm} {fmt(o.v * 100)}%
+            </text>
           ))
-        )}
-        {ht !== null && (
+        })()}
+        {hf !== null && (
           <line
-            x1={x(ht)}
-            x2={x(ht)}
+            x1={x(hf)}
+            x2={x(hf)}
             y1={padT}
             y2={H - padB}
             stroke="#777"
@@ -379,5 +456,3 @@ export function EnergyChart({ result, names, colors }: Props) {
     </Box>
   )
 }
-
-export { fmt }
