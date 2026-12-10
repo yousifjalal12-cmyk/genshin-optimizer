@@ -235,8 +235,15 @@ export function buttonsFor(
     const ps = paramsOf(info, a)
     if (a === 'charge' && CYCLIC_CHARGE.has(gc)) {
       out.push({ id: `${a}:cyclic`, action: a, params: {}, cyclic: true })
-      if ((CYCLIC_MIN[gc] ?? 1) === 0)
-        out.push({ id: `${a}:final`, action: a, params: {}, finalOnly: true })
+      // user option: the final hit alone (gcsim patched with charge[nospin=1], see
+      // gcsim-go-rotation.patch); gcsim itself counts the minimum spin's hit
+      if (gc === 'mavuika')
+        out.push({
+          id: `${a}:short`,
+          action: a,
+          params: { final: 1, nospin: 1 },
+          finalOnly: true,
+        })
       continue
     }
     for (const [key, extra] of Object.entries(

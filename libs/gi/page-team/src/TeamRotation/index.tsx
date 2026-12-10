@@ -980,17 +980,13 @@ function buttonOfStep(
 ): ActionButton | undefined {
   if (!m?.info || s.action === 'wait') return undefined
   const bs = buttonsFor(m.gc, m.info, [s.action])
-  if (s.cyclic !== undefined)
-    return s.cyclic === 0
-      ? (bs.find((b) => b.finalOnly) ?? bs.find((b) => b.cyclic))
-      : bs.find((b) => b.cyclic)
+  if (s.cyclic !== undefined) return bs.find((b) => b.cyclic)
   const kinds = new Map(paramsOf(m.info, s.action).map((p) => [p.key, p.kind]))
   // the button whose own params the step carries (most specific first)
   const fits = bs
     .filter(
       (b) =>
         !b.cyclic &&
-        !b.finalOnly &&
         Object.entries(b.params).every(([k, v]) =>
           kinds.get(k) === 'seconds' ? k in s.params : s.params[k] === v
         )
@@ -1070,9 +1066,6 @@ function ActionsPanel({
                         params: { ...b.params },
                         repeat: 1,
                         ...(b.cyclic ? { cyclic: 4 } : {}),
-                        ...(b.finalOnly
-                          ? { cyclic: 0, ending: 'final' as const }
-                          : {}),
                       })
                     }
                   />

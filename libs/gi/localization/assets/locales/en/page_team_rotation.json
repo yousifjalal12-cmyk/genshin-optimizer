@@ -27,7 +27,7 @@
     "more": "More actions (plunge, dash, jump, walk)",
     "less": "Fewer actions",
     "plungeTip": "In gcsim a plunge only works while airborne: after Xianyun's skill/burst, or the character's own setup (e.g. Xiao: jump first; Venti, Alhaitham, Chiori: hold E first; Wanderer, Chasca, Ifa: when their skill ends). Otherwise gcsim refuses it.",
-    "finalOnly": "Tap (shortest charge)"
+    "finalOnly": "Short charge (final only)"
   },
   "action": {
     "attack": "Normal attack",
@@ -181,7 +181,7 @@
     "none": "Next action cancels"
   },
   "endingTip": {
-    "mavuika": "gcsim (Mavuika charge.go): Dash, Jump, E, Q or a swap right after the cyclic hits cancel the final hit; a normal attack or walk lets the final hit play. There is always at least 1 cyclic hit: a new charge spins for at least 50 frames before the final can happen, and that spin hits the enemy.",
+    "mavuika": "gcsim (Mavuika charge.go): Dash, Jump, E, Q or a swap right after the cyclic hits cancel the final hit; a normal attack or walk lets the final hit play. In gcsim a new charge spins for at least 50 frames before the final and that spin hits the enemy once; the 'Short charge (final only)' button keeps that timing but counts only the final hit (your option, not gcsim's default).",
     "noelle": "gcsim (Noelle charge.go): Dash, Jump or a swap cancel the finisher; E and Q do not (the finisher still plays before them).",
     "neuvillette": "gcsim: with fewer ticks than the maximum, the next action must be Burst, Skill, Dash or Jump. 'Next action cancels' = put E or Q right after this step.",
     "sigewinne": "gcsim: with fewer ticks than the maximum, the next action must be Dash or Jump.",
