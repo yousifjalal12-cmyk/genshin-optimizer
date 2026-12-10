@@ -12,7 +12,7 @@
  * Flamestrider, Noelle) get "cyclic hits + final hit" (gcsim: every `charge`
  * is one cyclic hit, `charge[final=1]` performs the finisher).
  */
-import type { GcAction } from '../types'
+import type { Ending, GcAction, RotStep } from '../types'
 import chargeRules from './chargeRules.json'
 import type { GcCharInfo } from './config'
 
@@ -38,6 +38,8 @@ export interface ActionButton {
   cyclic?: boolean
   /** a normal attack is added before it (gcsim requires it for this character) */
   n1?: boolean
+  /** Mavuika: the final hit alone (`charge[final=1]`) */
+  finalOnly?: boolean
 }
 
 const ADVANCED =
@@ -158,6 +160,15 @@ function switchLabel(p: ParamInfo): string {
     : p.key.replace(/_/g, ' ')
 }
 
+/**
+ * switches hidden as "advanced" that are real play choices; labels follow
+ * gcsim's descriptions (Arlecchino early_cancel, Mavuika dash charge_cancel = cdc)
+ */
+const EXTRA_SWITCHES: Record<string, Record<string, string>> = {
+  'arlecchino:charge': { early_cancel: 'Early cancel' },
+  'mavuika:dash': { charge_cancel: 'Early cancel (CDC)' },
+}
+
 /** characters whose charged attack is a spin of cyclic hits ended by a finisher (from gcsim's charge.go) */
 const CYCLIC_CHARGE = new Set(['mavuika', 'noelle'])
 /**
@@ -167,6 +178,47 @@ const CYCLIC_CHARGE = new Set(['mavuika', 'noelle'])
  * More would make gcsim insert the finisher early and start a new charge.
  */
 export const CYCLIC_MAX: Record<string, number> = { mavuika: 9, noelle: 9 }
+/** Mavuika: `charge[final=1]` alone is the final hit without cyclic hits (gcsim's `final` param) */
+export const CYCLIC_MIN: Record<string, number> = { mavuika: 0, noelle: 1 }
+
+/**
+ * Ways an action may end, from gcsim's own code/param descriptions:
+ * - Mavuika charge (charge.go: bikeChargeFrames): Dash/Jump/Skill/Burst/Swap
+ *   cancel the final hit; any other next action plays it
+ * - Noelle charge (charge.go: chargeFrames): Dash/Jump/Swap cancel the finisher;
+ *   Skill/Burst do not
+ * - Neuvillette charge with fewer ticks than the maximum: "the next action must
+ *   be Burst, Skill, Dash, or Jump"
+ * - Sigewinne burst with fewer ticks: "the next action must be Dash, or Jump"
+ * - Arlecchino charge early_cancel: "The next action must be Dash or Jump"
+ */
+export function endingsFor(
+  gc: string,
+  s: Pick<RotStep, 'action' | 'params' | 'cyclic'>
+): { options: Ending[]; def: Ending } | undefined {
+  if (s.cyclic !== undefined) {
+    if (gc === 'mavuika')
+      return { options: ['final', 'dash', 'jump', 'none'], def: 'final' }
+    if (gc === 'noelle')
+      return { options: ['final', 'dash', 'jump', 'none'], def: 'final' }
+  }
+  if (
+    gc === 'neuvillette' &&
+    s.action === 'charge' &&
+    s.params['ticks'] !== undefined &&
+    !s.params['short']
+  )
+    return { options: ['dash', 'jump', 'none'], def: 'dash' }
+  if (
+    gc === 'sigewinne' &&
+    s.action === 'burst' &&
+    s.params['ticks'] !== undefined
+  )
+    return { options: ['dash', 'jump'], def: 'dash' }
+  if (gc === 'arlecchino' && s.action === 'charge' && s.params['early_cancel'])
+    return { options: ['dash', 'jump'], def: 'dash' }
+  return undefined
+}
 
 export function buttonsFor(
   gc: string,
@@ -178,8 +230,19 @@ export function buttonsFor(
     const ps = paramsOf(info, a)
     if (a === 'charge' && CYCLIC_CHARGE.has(gc)) {
       out.push({ id: `${a}:cyclic`, action: a, params: {}, cyclic: true })
+      if ((CYCLIC_MIN[gc] ?? 1) === 0)
+        out.push({ id: `${a}:final`, action: a, params: {}, finalOnly: true })
       continue
     }
+    for (const [key, extra] of Object.entries(
+      EXTRA_SWITCHES[`${gc}:${a}`] ?? {}
+    ))
+      out.push({
+        id: `${a}:${key}=1`,
+        action: a,
+        option: extra,
+        params: { [key]: 1 },
+      })
     const variants = ps.filter((p) => p.kind === 'variant')
     const seconds = ps.find((p) => p.kind === 'seconds')
     // plain button = gcsim's default; its label is the default option when one param has options

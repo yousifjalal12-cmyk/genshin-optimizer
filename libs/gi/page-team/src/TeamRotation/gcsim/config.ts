@@ -13,7 +13,9 @@ import type { RotationDoc, RotStep } from '../types'
 import catalog from './gcsimCatalog.json'
 import {
   CYCLIC_MAX,
+  CYCLIC_MIN,
   chargeAllowedAfter,
+  endingsFor,
   needsAttackBeforeCharge,
 } from './presets'
 
@@ -203,17 +205,31 @@ export function stepToGcsim(step: RotStep, gc: string): string {
   const p = params.length
     ? `[${params.map(([k, v]) => `${k}=${v}`).join(',')}]`
     : ''
-  const rep = step.repeat > 1 ? `:${step.repeat}` : ''
+  const ends = endingsFor(gc, step)
+  const ending =
+    ends && step.ending && ends.options.includes(step.ending)
+      ? step.ending
+      : ends?.def
+  const cancel =
+    ending === 'dash' ? ` ${gc} dash;` : ending === 'jump' ? ` ${gc} jump;` : ''
+  let one: string
   if (step.cyclic !== undefined) {
     // gcsim: each `charge` is one cyclic hit, `charge[final=1]` performs the finisher
     const n = Math.min(
       CYCLIC_MAX[gc] ?? 9,
-      Math.max(1, Math.round(step.cyclic))
+      Math.max(CYCLIC_MIN[gc] ?? 1, Math.round(step.cyclic))
     )
-    const one = `${gc} charge${n > 1 ? `:${n}` : ''}; ${gc} charge[final=1];`
-    return Array(Math.max(1, step.repeat)).fill(one).join(' ')
+    const spin = n > 0 ? `${gc} charge${n > 1 ? `:${n}` : ''};` : ''
+    one =
+      ending === 'final'
+        ? `${spin}${spin ? ' ' : ''}${gc} charge[final=1];`
+        : `${spin || `${gc} charge;`}${cancel}`
+  } else if (cancel) one = `${gc} ${step.action}${p};${cancel}`
+  else {
+    const rep = step.repeat > 1 ? `:${step.repeat}` : ''
+    return `${gc} ${step.action}${p}${rep};`
   }
-  return `${gc} ${step.action}${p}${rep};`
+  return Array(Math.max(1, step.repeat)).fill(one).join(' ')
 }
 
 const TARGET_HP = 1e15

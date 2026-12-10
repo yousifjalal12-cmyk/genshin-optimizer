@@ -77,10 +77,13 @@ import {
   type ActionButton,
   buttonsFor,
   CYCLIC_MAX,
+  CYCLIC_MIN,
+  endingsFor,
   paramsOf,
 } from './gcsim/presets'
 import { type ParsedSample, parseSample } from './gcsim/sample'
 import {
+  type Ending,
   type GcAction,
   MAX_ROTATIONS,
   migrateRotation,
@@ -630,13 +633,16 @@ function useButtonLabel() {
     action: GcAction
     option?: string
     cyclic?: boolean
+    finalOnly?: boolean
     n1?: boolean
   }) => {
     const base = b.cyclic
       ? `${t(`action.${b.action}`)} · ${t('add.cyclic')}`
-      : b.option
-        ? `${t(`action.${b.action}`)} · ${b.option}`
-        : t(`action.${b.action}`)
+      : b.finalOnly
+        ? `${t(`action.${b.action}`)} · ${t('add.finalOnly')}`
+        : b.option
+          ? `${t(`action.${b.action}`)} · ${b.option}`
+          : t(`action.${b.action}`)
     return b.n1 ? `${t('add.n1')} ${base}` : base
   }
 }
@@ -648,21 +654,23 @@ function buttonOfStep(
 ): ActionButton | undefined {
   if (!m?.info || s.action === 'wait') return undefined
   const bs = buttonsFor(m.gc, m.info, [s.action])
-  if (s.cyclic !== undefined) return bs.find((b) => b.cyclic)
+  if (s.cyclic !== undefined)
+    return s.cyclic === 0
+      ? (bs.find((b) => b.finalOnly) ?? bs.find((b) => b.cyclic))
+      : bs.find((b) => b.cyclic)
   const kinds = new Map(paramsOf(m.info, s.action).map((p) => [p.key, p.kind]))
-  const variantParams = Object.entries(s.params).filter(
-    ([k]) => kinds.get(k) === 'variant' || kinds.get(k) === 'seconds'
-  )
-  return (
-    bs.find(
+  // the button whose own params the step carries (most specific first)
+  const fits = bs
+    .filter(
       (b) =>
         !b.cyclic &&
-        Object.keys(b.params).length === variantParams.length &&
-        variantParams.every(([k, v]) =>
-          kinds.get(k) === 'seconds' ? k in b.params : b.params[k] === v
+        !b.finalOnly &&
+        Object.entries(b.params).every(([k, v]) =>
+          kinds.get(k) === 'seconds' ? k in s.params : s.params[k] === v
         )
-    ) ?? bs.find((b) => !b.cyclic && !Object.keys(b.params).length)
-  )
+    )
+    .sort((a, b) => Object.keys(b.params).length - Object.keys(a.params).length)
+  return fits[0]
 }
 
 function ActionsPanel({
@@ -736,6 +744,9 @@ function ActionsPanel({
                         params: { ...b.params },
                         repeat: 1,
                         ...(b.cyclic ? { cyclic: 4 } : {}),
+                        ...(b.finalOnly
+                          ? { cyclic: 0, ending: 'final' as const }
+                          : {}),
                       })
                     }
                   />
@@ -944,6 +955,7 @@ function StepsList({
               )
         const advanced = ps.filter((p) => !simple.includes(p))
         const note = m?.info?.abilities[s.action]?.note
+        const ends = m && s.action !== 'wait' ? endingsFor(m.gc, s) : undefined
         return (
           <Box
             key={s.id}
@@ -1001,23 +1013,41 @@ function StepsList({
               />
             )}
             {s.cyclic !== undefined && (
-              <>
-                <NumField
-                  label={t('steps.cyclic')}
-                  value={s.cyclic}
-                  min={1}
-                  max={(m && CYCLIC_MAX[m.gc]) ?? 9}
-                  width={110}
-                  onChange={(v) =>
-                    set(s.id, { cyclic: Math.max(1, Math.round(v ?? 1)) })
-                  }
-                />
-                <Chip
-                  size="small"
-                  variant="outlined"
-                  label={t('steps.final')}
-                />
-              </>
+              <NumField
+                label={t('steps.cyclic')}
+                value={s.cyclic}
+                min={(m && CYCLIC_MIN[m.gc]) ?? 1}
+                max={(m && CYCLIC_MAX[m.gc]) ?? 9}
+                width={110}
+                onChange={(v) =>
+                  set(s.id, {
+                    cyclic: Math.max(
+                      (m && CYCLIC_MIN[m.gc]) ?? 1,
+                      Math.round(v ?? 1)
+                    ),
+                  })
+                }
+              />
+            )}
+            {ends && (
+              <Select
+                size="small"
+                value={
+                  s.ending && ends.options.includes(s.ending)
+                    ? s.ending
+                    : ends.def
+                }
+                onChange={(e) =>
+                  set(s.id, { ending: e.target.value as Ending })
+                }
+                sx={{ minWidth: 130, '& .MuiSelect-select': { py: 0.75 } }}
+              >
+                {ends.options.map((o) => (
+                  <MenuItem key={o} value={o}>
+                    {t(`ending.${o}`)}
+                  </MenuItem>
+                ))}
+              </Select>
             )}
             {simple.map((p) =>
               p.kind === 'seconds' ? (
@@ -1093,6 +1123,7 @@ function StepsList({
             {(simple.length > 0 ||
               advanced.length > 0 ||
               s.cyclic !== undefined ||
+              ends ||
               note) && (
               <Box
                 component="details"
@@ -1103,6 +1134,11 @@ function StepsList({
                 </Box>
                 {s.cyclic !== undefined && (
                   <Box sx={{ mt: 0.5 }}>{t('steps.cyclicTip')}</Box>
+                )}
+                {ends && (
+                  <Box sx={{ mt: 0.5 }}>
+                    {t(`endingTip.${m?.gc}`, { defaultValue: '' })}
+                  </Box>
                 )}
                 {simple.map((p) => (
                   <Box key={p.key} sx={{ mt: 0.5 }}>

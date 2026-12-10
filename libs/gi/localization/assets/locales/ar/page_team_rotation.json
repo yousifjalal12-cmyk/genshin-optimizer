@@ -26,7 +26,8 @@
     "n1": "N1 +",
     "more": "حركات إضافية (plunge، dash، قفز، مشي)",
     "less": "إخفاء الحركات الإضافية",
-    "plungeTip": "بـgcsim الـplunge يشتغل بس والشخصية بالهوا: بعد E أو Q مال Xianyun، أو بطريقة الشخصية الخاصة (مثلاً Xiao: قفز أولاً، Venti وAlhaitham وChiori: ‏E مطوّلة أولاً، Wanderer وChasca وIfa: عند انتهاء مهارتهم). غير هيچ gcsim يرفضه."
+    "plungeTip": "بـgcsim الـplunge يشتغل بس والشخصية بالهوا: بعد E أو Q مال Xianyun، أو بطريقة الشخصية الخاصة (مثلاً Xiao: قفز أولاً، Venti وAlhaitham وChiori: ‏E مطوّلة أولاً، Wanderer وChasca وIfa: عند انتهاء مهارتهم). غير هيچ gcsim يرفضه.",
+    "finalOnly": "ضغطة (أقصر شحن)"
   },
   "action": {
     "attack": "هجوم عادي",
@@ -170,5 +171,18 @@
     "aura": "الـAura",
     "actions": "الحركات",
     "hits": "الضربات"
+  },
+  "ending": {
+    "final": "تنتهي بضربة الـfinal",
+    "dash": "كانسل بـDash",
+    "jump": "كانسل بالقفز",
+    "none": "الحركة الجاية تكانسل"
+  },
+  "endingTip": {
+    "mavuika": "حسب gcsim (ملف charge.go مال Mavuika): الـDash أو القفز أو E أو Q أو التبديل مباشرة بعد ضربات الـcyclic تلغي ضربة الـfinal؛ الهجوم العادي أو المشي يخلي الـfinal تصير. 0 cyclic = أقصر شحن يسمح بيه gcsim (charge[final=1])، وفيه ضربة cyclic وحدة قبل الـfinal (أقل مدة للشحن 50 فريم).",
+    "noelle": "حسب gcsim (ملف charge.go مال Noelle): الـDash أو القفز أو التبديل تلغي الـfinisher؛ أما E وQ ما تلغيه (الـfinisher يصير قبلهم).",
+    "neuvillette": "حسب gcsim: إذا عدد الـticks أقل من الأقصى، لازم الحركة الجاية تكون Q أو E أو Dash أو قفز. 'الحركة الجاية تكانسل' = حط E أو Q بعد هذي الخطوة مباشرة.",
+    "sigewinne": "حسب gcsim: إذا عدد الـticks أقل من الأقصى، لازم الحركة الجاية تكون Dash أو قفز.",
+    "arlecchino": "حسب gcsim: مع الـearly cancel لازم الحركة الجاية تكون Dash أو قفز."
   }
 }

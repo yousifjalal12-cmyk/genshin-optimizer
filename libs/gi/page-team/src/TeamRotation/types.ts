@@ -34,7 +34,15 @@ export interface RotStep {
    * hits; the finisher is added after them (`charge:N; charge[final=1];`)
    */
   cyclic?: number
+  /**
+   * how the action ends, for actions gcsim lets end in several ways:
+   * final = finisher, dash/jump = cancel with that action (added after it),
+   * none = the next action in the list ends it
+   */
+  ending?: Ending
 }
+
+export type Ending = 'final' | 'dash' | 'jump' | 'none'
 
 export interface RotationDoc {
   version: 3
