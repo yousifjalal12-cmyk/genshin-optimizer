@@ -67,14 +67,17 @@ import {
 import { gcsimRun, gcsimSample } from './gcsim/client'
 import {
   buildConfig,
+  capSeconds,
   GC_CATALOG,
   type GcMember,
   type GcTeam,
   goTeamToGcsim,
 } from './gcsim/config'
+import { type ActionButton, buttonsFor, paramsOf } from './gcsim/presets'
 import { type ParsedSample, parseSample } from './gcsim/sample'
 import {
   type GcAction,
+  MAX_ROTATIONS,
   migrateRotation,
   type RotationDoc,
   type RotStep,
@@ -303,7 +306,13 @@ export default function TeamRotation({ teamId }: { teamId: string }) {
   const stale = !!stats && stats.cfg !== config
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
-      <HeaderCard doc={doc} update={update} team={gcTeam} config={config} />
+      <HeaderCard
+        doc={doc}
+        update={update}
+        team={gcTeam}
+        config={config}
+        endFrame={sample?.endFrame}
+      />
       <CardThemed bgt="light">
         <CardContent sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
           <ActionsPanel
@@ -384,7 +393,24 @@ export default function TeamRotation({ teamId }: { teamId: string }) {
             </Typography>
           )}
           {(runErr || sampleErr) && (
-            <Alert severity="error">{runErr || sampleErr}</Alert>
+            <Alert severity="error">
+              {runErr || sampleErr}
+              {/error encountered|cannot|can only|only plunge|need to use|should be/i.test(
+                runErr || sampleErr
+              ) && (
+                <Box sx={{ mt: 0.5, opacity: 0.85 }}>{t('run.stateError')}</Box>
+              )}
+            </Alert>
+          )}
+          {sample && sample.endFrame >= capSeconds(doc.rotations) * 60 - 1 && (
+            <Alert severity="warning">
+              {t('run.capped', { s: capSeconds(doc.rotations) })}
+              {sample.notReady.length > 0 && (
+                <Box sx={{ mt: 0.5, opacity: 0.85 }}>
+                  {sample.notReady[sample.notReady.length - 1].msg}
+                </Box>
+              )}
+            </Alert>
           )}
         </CardContent>
       </CardThemed>
@@ -409,7 +435,9 @@ function HeaderCard({
   update,
   team,
   config,
+  endFrame,
 }: {
+  endFrame?: number
   doc: RotationDoc
   update: (p: Partial<RotationDoc>) => void
   team: GcTeam
@@ -457,24 +485,34 @@ function HeaderCard({
             flexWrap: 'wrap',
           }}
         >
-          <TextField
-            size="small"
-            type="number"
-            label={t('settings.duration')}
-            value={doc.duration}
-            slotProps={{ htmlInput: { min: 1 } }}
-            onChange={(e) => update({ duration: Math.max(1, +e.target.value) })}
-            sx={{ width: 150 }}
-          />
-          <FormControlLabel
-            control={
-              <Switch
-                checked={doc.loop}
-                onChange={(e) => update({ loop: e.target.checked })}
-              />
+          <NumField
+            label={t('settings.rotations')}
+            value={doc.rotations}
+            min={1}
+            max={MAX_ROTATIONS}
+            width={170}
+            onChange={(v) =>
+              update({ rotations: Math.max(1, Math.round(v ?? 1)) })
             }
-            label={t('settings.loop')}
           />
+          {endFrame !== undefined && (
+            <Box>
+              <Typography
+                variant="caption"
+                sx={{ opacity: 0.7, display: 'block' }}
+              >
+                {t('settings.length')}
+              </Typography>
+              <Typography variant="body1" sx={{ fontWeight: 700 }}>
+                {endFrame >= capSeconds(doc.rotations) * 60 - 1
+                  ? t('settings.capped')
+                  : t('settings.lengthValue', {
+                      one: fmt(sec(endFrame / Math.max(1, doc.rotations)), 2),
+                      total: fmt(sec(endFrame), 1),
+                    })}
+              </Typography>
+            </Box>
+          )}
           <Button
             size="small"
             startIcon={<TuneIcon />}
@@ -580,6 +618,48 @@ function HeaderCard({
 
 // ---------------------------------------------------------------------------
 
+/** label of a button: "E · Hold", "Charged · Cyclic hits" */
+function useButtonLabel() {
+  const { t } = useTranslation(NS)
+  return (b: {
+    action: GcAction
+    option?: string
+    cyclic?: boolean
+    n1?: boolean
+  }) => {
+    const base = b.cyclic
+      ? `${t(`action.${b.action}`)} · ${t('add.cyclic')}`
+      : b.option
+        ? `${t(`action.${b.action}`)} · ${b.option}`
+        : t(`action.${b.action}`)
+    return b.n1 ? `${t('add.n1')} ${base}` : base
+  }
+}
+
+/** the button a stored step came from (matched on its variant params) */
+function buttonOfStep(
+  m: GcMember | undefined,
+  s: RotStep
+): ActionButton | undefined {
+  if (!m?.info || s.action === 'wait') return undefined
+  const bs = buttonsFor(m.gc, m.info, [s.action])
+  if (s.cyclic !== undefined) return bs.find((b) => b.cyclic)
+  const kinds = new Map(paramsOf(m.info, s.action).map((p) => [p.key, p.kind]))
+  const variantParams = Object.entries(s.params).filter(
+    ([k]) => kinds.get(k) === 'variant' || kinds.get(k) === 'seconds'
+  )
+  return (
+    bs.find(
+      (b) =>
+        !b.cyclic &&
+        Object.keys(b.params).length === variantParams.length &&
+        variantParams.every(([k, v]) =>
+          kinds.get(k) === 'seconds' ? k in b.params : b.params[k] === v
+        )
+    ) ?? bs.find((b) => !b.cyclic && !Object.keys(b.params).length)
+  )
+}
+
 function ActionsPanel({
   doc,
   team,
@@ -591,10 +671,20 @@ function ActionsPanel({
 }) {
   const { t } = useTranslation(NS)
   const { gender } = useDBMeta()
-  const [waitF, setWaitF] = useState(30)
+  const label = useButtonLabel()
+  const [waitS, setWaitS] = useState(0.5)
+  // plunges need an airborne state in gcsim (Xianyun, or the character's own setup)
+  const hasXianyun = team.members.some((m) => m.gc === 'xianyun')
+  const [more, setMore] = useState(false)
+  const isExtra = (a: GcAction) =>
+    BASE_ACTIONS.includes(a) ||
+    (!hasXianyun && (a === 'high_plunge' || a === 'low_plunge'))
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
       <SectionTitle n={1}>{t('add.title')}</SectionTitle>
+      <Typography variant="caption" sx={{ opacity: 0.7, mt: -0.5 }}>
+        {t('add.hint')}
+      </Typography>
       {team.members.map((m, i) => (
         <Box
           key={m.teamCharId}
@@ -620,62 +710,58 @@ function ActionsPanel({
           )}
           <Box sx={{ display: 'flex', gap: 0.5, flexWrap: 'wrap', flex: 1 }}>
             {m.info &&
-              actionsOf(m).flatMap((a) => {
-                const ab = m.info?.abilities[a]
-                const chips = [
+              buttonsFor(m.gc, m.info, actionsOf(m))
+                .filter((b) => more || !isExtra(b.action))
+                .map((b) => (
                   <Chip
-                    key={a}
+                    key={b.id}
                     size="small"
-                    label={t(`action.${a}`)}
-                    color={ACTION_COLOR[a] ?? 'default'}
-                    variant={ACTION_COLOR[a] ? 'filled' : 'outlined'}
+                    label={label(b)}
+                    color={ACTION_COLOR[b.action] ?? 'default'}
+                    variant={
+                      ACTION_COLOR[b.action] && !b.option && !b.cyclic
+                        ? 'filled'
+                        : 'outlined'
+                    }
                     onClick={() =>
                       onAdd({
                         id: uid(),
                         teamCharId: m.teamCharId,
-                        action: a,
-                        params: {},
+                        action: b.action,
+                        params: { ...b.params },
                         repeat: 1,
+                        ...(b.cyclic ? { cyclic: 4 } : {}),
                       })
                     }
-                  />,
-                ]
-                // one-click variants for params gcsim documents as 0/1 switches (e.g. hold)
-                for (const p of m.info?.params[a] ?? []) {
-                  const desc = ab?.params[p] ?? ''
-                  if (!/\b1\b/.test(desc) && p !== 'hold') continue
-                  chips.push(
-                    <Chip
-                      key={`${a}-${p}`}
-                      size="small"
-                      variant="outlined"
-                      label={`${t(`action.${a}`)} · ${p}`}
-                      onClick={() =>
-                        onAdd({
-                          id: uid(),
-                          teamCharId: m.teamCharId,
-                          action: a,
-                          params: { [p]: 1 },
-                          repeat: 1,
-                        })
-                      }
-                    />
-                  )
-                }
-                return chips
-              })}
+                  />
+                ))}
           </Box>
         </Box>
       ))}
+      <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
+        <Button
+          size="small"
+          sx={{ alignSelf: 'flex-start' }}
+          onClick={() => setMore(!more)}
+        >
+          {more ? t('add.less') : t('add.more')}
+        </Button>
+        {more && (
+          <Typography variant="caption" sx={{ opacity: 0.75 }}>
+            {t('add.plungeTip')}
+          </Typography>
+        )}
+      </Box>
       <Box
         sx={{ display: 'flex', gap: 1, alignItems: 'center', flexWrap: 'wrap' }}
       >
         <TextField
           size="small"
           type="number"
-          label={t('add.waitFrames')}
-          value={waitF}
-          onChange={(e) => setWaitF(Math.max(0, +e.target.value))}
+          label={t('add.waitSeconds')}
+          value={waitS}
+          slotProps={{ htmlInput: { min: 0, step: 0.1 } }}
+          onChange={(e) => setWaitS(Math.max(0, +e.target.value))}
           sx={{ width: 140 }}
         />
         <Button
@@ -689,7 +775,7 @@ function ActionsPanel({
                 id: uid(),
                 teamCharId: tc,
                 action: 'wait',
-                params: { f: waitF },
+                params: { f: Math.round(waitS * 60) },
                 repeat: 1,
               })
           }}
@@ -703,7 +789,7 @@ function ActionsPanel({
           <Box component="summary" sx={{ cursor: 'pointer' }}>
             {t('add.frames')}
           </Box>
-          <Box sx={{ mt: 0.5 }}>{t('add.hint')}</Box>
+          <Box sx={{ mt: 0.5 }}>{t('add.framesHint')}</Box>
           {team.members.map((m) =>
             m.info?.frameSources.length ? (
               <Box key={m.teamCharId} sx={{ mt: 0.5 }}>
@@ -739,6 +825,51 @@ function ActionsPanel({
 
 // ---------------------------------------------------------------------------
 
+/** number field that keeps what is typed until it is a valid number */
+function NumField({
+  label,
+  value,
+  onChange,
+  min,
+  max,
+  step = 1,
+  width = 92,
+  placeholder,
+}: {
+  label: string
+  value: number | undefined
+  onChange: (v: number | undefined) => void
+  min?: number
+  max?: number
+  step?: number
+  width?: number
+  placeholder?: string
+}) {
+  const compact = { '& input': { py: 0.5 } }
+  return (
+    <TextField
+      size="small"
+      type="number"
+      label={label}
+      placeholder={placeholder}
+      value={value ?? ''}
+      slotProps={{
+        htmlInput: { min, max, step },
+        inputLabel: { shrink: true },
+      }}
+      onChange={(e) => {
+        if (e.target.value === '') return onChange(undefined)
+        let v = +e.target.value
+        if (!Number.isFinite(v)) return
+        if (min !== undefined) v = Math.max(min, v)
+        if (max !== undefined) v = Math.min(max, v)
+        onChange(v)
+      }}
+      sx={{ width, ...compact }}
+    />
+  )
+}
+
 function StepsList({
   doc,
   team,
@@ -749,9 +880,14 @@ function StepsList({
   setSteps: (s: RotStep[]) => void
 }) {
   const { t } = useTranslation(NS)
+  const label = useButtonLabel()
   const idx = new Map(team.members.map((m, i) => [m.teamCharId, i]))
   const set = (id: string, p: Partial<RotStep>) =>
     setSteps(doc.steps.map((s) => (s.id === id ? { ...s, ...p } : s)))
+  const setParam = (s: RotStep, k: string, v: number | undefined) => {
+    const { [k]: _, ...rest } = s.params
+    set(s.id, { params: v === undefined ? rest : { ...rest, [k]: v } })
+  }
   const move = (i: number, d: number) => {
     const j = i + d
     if (j < 0 || j >= doc.steps.length) return
@@ -760,7 +896,6 @@ function StepsList({
     setSteps(arr)
   }
   const [confirm, setConfirm] = useState(false)
-  const compact = { '& .MuiSelect-select': { py: 0.5 }, '& input': { py: 0.5 } }
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
@@ -791,8 +926,19 @@ function StepsList({
       {doc.steps.map((s, i) => {
         const mi = idx.get(s.teamCharId) ?? 0
         const m = team.members[mi]
-        const allowed =
-          s.action === 'wait' ? ['f'] : (m?.info?.params[s.action] ?? [])
+        const btn = buttonOfStep(m, s)
+        const ps = s.action === 'wait' ? [] : paramsOf(m?.info, s.action)
+        // simple inputs: counts, and the hold time of a Hold button
+        const simple =
+          s.cyclic !== undefined
+            ? []
+            : ps.filter(
+                (p) =>
+                  p.kind === 'count' ||
+                  (p.kind === 'seconds' && s.params[p.key] !== undefined)
+              )
+        const advanced = ps.filter((p) => !simple.includes(p))
+        const note = m?.info?.abilities[s.action]?.note
         return (
           <Box
             key={s.id}
@@ -814,84 +960,94 @@ function StepsList({
             >
               {i + 1}
             </Typography>
-            <Select
+            {m && <CharIconSide characterKey={m.key} />}
+            <Chip
               size="small"
-              value={s.teamCharId}
-              onChange={(e) =>
-                set(s.id, { teamCharId: e.target.value, params: {} })
+              color={
+                s.action === 'wait'
+                  ? 'default'
+                  : (ACTION_COLOR[s.action] ?? 'default')
               }
-              sx={{ minWidth: 130, ...compact }}
-              renderValue={(v) => {
-                const mm = team.members.find((x) => x.teamCharId === v)
-                return mm ? (
-                  <Box sx={{ display: 'flex', alignItems: 'center' }}>
-                    <CharIconSide characterKey={mm.key} />
-                    {mm.key}
-                  </Box>
-                ) : (
-                  ''
-                )
-              }}
-            >
-              {team.members.map((mm) => (
-                <MenuItem key={mm.teamCharId} value={mm.teamCharId}>
-                  {mm.key}
-                </MenuItem>
-              ))}
-            </Select>
-            <Select
-              size="small"
-              value={s.action}
-              onChange={(e) =>
-                set(s.id, { action: e.target.value as GcAction, params: {} })
+              label={
+                s.action === 'wait'
+                  ? t('action.wait')
+                  : label(btn ?? { action: s.action })
               }
-              sx={{ minWidth: 120, ...compact }}
-            >
-              {[...(m ? actionsOf(m) : []), 'wait' as GcAction].map((a) => (
-                <MenuItem key={a} value={a}>
-                  {t(`action.${a}`)}
-                </MenuItem>
-              ))}
-            </Select>
-            {s.action !== 'wait' && (
-              <TextField
-                size="small"
-                type="number"
+            />
+            {s.action === 'wait' ? (
+              <NumField
+                label={t('steps.seconds')}
+                value={+((s.params.f ?? 0) / 60).toFixed(2)}
+                min={0}
+                step={0.1}
+                onChange={(v) =>
+                  set(s.id, { params: { f: Math.round((v ?? 0) * 60) } })
+                }
+              />
+            ) : (
+              <NumField
                 label={t('steps.repeat')}
                 value={s.repeat}
-                slotProps={{
-                  htmlInput: { min: 1 },
-                  inputLabel: { shrink: true },
-                }}
-                onChange={(e) =>
-                  set(s.id, {
-                    repeat: Math.max(1, Math.round(+e.target.value)),
-                  })
+                min={1}
+                width={76}
+                onChange={(v) =>
+                  set(s.id, { repeat: Math.max(1, Math.round(v ?? 1)) })
                 }
-                sx={{ width: 76, ...compact }}
               />
             )}
-            {allowed.map((p) => (
-              <TextField
-                key={p}
-                size="small"
-                type="number"
-                label={p}
-                placeholder={t('steps.default')}
-                value={s.params[p] ?? ''}
-                onChange={(e) => {
-                  const { [p]: _, ...rest } = s.params
-                  set(s.id, {
-                    params:
-                      e.target.value === ''
-                        ? rest
-                        : { ...rest, [p]: Math.round(+e.target.value) },
-                  })
-                }}
-                slotProps={{ inputLabel: { shrink: true } }}
-                sx={{ width: 92, ...compact }}
-              />
-            ))}
+            {s.cyclic !== undefined && (
+              <>
+                <NumField
+                  label={t('steps.cyclic')}
+                  value={s.cyclic}
+                  min={1}
+                  max={50}
+                  width={110}
+                  onChange={(v) =>
+                    set(s.id, { cyclic: Math.max(1, Math.round(v ?? 1)) })
+                  }
+                />
+                <Chip
+                  size="small"
+                  variant="outlined"
+                  label={t('steps.final')}
+                />
+              </>
+            )}
+            {simple.map((p) =>
+              p.kind === 'seconds' ? (
+                <NumField
+                  key={p.key}
+                  label={t('steps.holdSeconds')}
+                  value={+((s.params[p.key] ?? 0) / 60).toFixed(2)}
+                  min={((p.min ?? 1) || 1) / 60}
+                  max={p.max !== undefined ? p.max / 60 : undefined}
+                  step={0.1}
+                  width={110}
+                  onChange={(v) =>
+                    setParam(
+                      s,
+                      p.key,
+                      Math.max(p.min ?? 1, Math.round((v ?? 0) * 60)) || 1
+                    )
+                  }
+                />
+              ) : (
+                <NumField
+                  key={p.key}
+                  label={p.key.replace(/_/g, ' ')}
+                  value={s.params[p.key]}
+                  placeholder={
+                    p.def !== undefined ? String(p.def) : t('steps.default')
+                  }
+                  min={p.min ?? 0}
+                  max={p.max}
+                  onChange={(v) =>
+                    setParam(s, p.key, v === undefined ? v : Math.round(v))
+                  }
+                />
+              )
+            )}
             <Box sx={{ ml: 'auto', display: 'flex' }}>
               <IconButton
                 size="small"
@@ -929,29 +1085,63 @@ function StepsList({
                 <DeleteIcon fontSize="inherit" />
               </IconButton>
             </Box>
-            {allowed.length > 0 && (
+            {(simple.length > 0 ||
+              advanced.length > 0 ||
+              s.cyclic !== undefined ||
+              note) && (
               <Box
                 component="details"
-                sx={{ flexBasis: '100%', fontSize: 12, opacity: 0.8, pl: 4 }}
+                sx={{ flexBasis: '100%', fontSize: 12, opacity: 0.85, pl: 4 }}
               >
                 <Box component="summary" sx={{ cursor: 'pointer' }}>
-                  {t('steps.whatParams')}
+                  {t('steps.more')}
                 </Box>
-                <Box sx={{ mt: 0.5 }}>{t('steps.emptyDefault')}</Box>
-                {allowed.map((p) => (
-                  <Box key={p} sx={{ mt: 0.5 }}>
-                    <b>{p}</b>:{' '}
-                    {s.action === 'wait'
-                      ? t('steps.waitTip')
-                      : (m?.info?.abilities[s.action]?.params[p] ??
-                        t('steps.noDesc'))}
+                {s.cyclic !== undefined && (
+                  <Box sx={{ mt: 0.5 }}>{t('steps.cyclicTip')}</Box>
+                )}
+                {simple.map((p) => (
+                  <Box key={p.key} sx={{ mt: 0.5 }}>
+                    <b>
+                      {p.kind === 'seconds' ? t('steps.holdSeconds') : p.key}
+                    </b>
+                    : {p.desc || t('steps.noDesc')}
                   </Box>
                 ))}
-                {s.action !== 'wait' && m?.info?.abilities[s.action]?.note ? (
-                  <Box sx={{ mt: 0.5, fontStyle: 'italic' }}>
-                    {m.info.abilities[s.action].note}
-                  </Box>
+                {note ? (
+                  <Box sx={{ mt: 0.5, fontStyle: 'italic' }}>{note}</Box>
                 ) : null}
+                {advanced.length > 0 && s.cyclic === undefined && (
+                  <>
+                    <Box sx={{ mt: 1, opacity: 0.8 }}>
+                      {t('steps.emptyDefault')}
+                    </Box>
+                    {advanced.map((p) => (
+                      <Box
+                        key={p.key}
+                        sx={{
+                          mt: 0.75,
+                          display: 'flex',
+                          gap: 1,
+                          alignItems: 'center',
+                        }}
+                      >
+                        <NumField
+                          label={p.key}
+                          value={s.params[p.key]}
+                          placeholder={t('steps.default')}
+                          onChange={(v) =>
+                            setParam(
+                              s,
+                              p.key,
+                              v === undefined ? v : Math.round(v)
+                            )
+                          }
+                        />
+                        <span>{p.desc || t('steps.noDesc')}</span>
+                      </Box>
+                    ))}
+                  </>
+                )}
               </Box>
             )}
           </Box>
@@ -1339,7 +1529,8 @@ function RotationsTab({
   setLoopSel: (n: number) => void
 }) {
   const { t } = useTranslation(NS)
-  const complete = loops.filter((_, k) => k < loops.length - 1)
+  // every repeat is complete: the run ends when the last action is done
+  const complete = loops
   const avgLen = complete.length
     ? complete.reduce((a, l) => a + l.end - l.start, 0) / complete.length
     : 0
@@ -1377,10 +1568,7 @@ function RotationsTab({
                   onClick={() => setLoopSel(k)}
                   sx={{ cursor: 'pointer' }}
                 >
-                  <TableCell>
-                    {k + 1}
-                    {k === loops.length - 1 ? ` (${t('sample.partial')})` : ''}
-                  </TableCell>
+                  <TableCell>{k + 1}</TableCell>
                   <TableCell>{fmt(sec(l.start), 2)}s</TableCell>
                   <TableCell>
                     {fmt(sec(l.end - l.start), 2)}s ({l.end - l.start}f)

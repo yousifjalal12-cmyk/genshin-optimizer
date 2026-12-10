@@ -11,6 +11,7 @@ import type { UIData } from '@genshin-optimizer/gi/uidata'
 import { input } from '@genshin-optimizer/gi/wr'
 import type { RotationDoc, RotStep } from '../types'
 import catalog from './gcsimCatalog.json'
+import { chargeAllowedAfter, needsAttackBeforeCharge } from './presets'
 
 export interface GcCharInfo {
   shortcuts: string[]
@@ -184,7 +185,9 @@ export function goTeamToGcsim(
   return {
     members,
     charLines: lines.join('\n'),
-    targetLine: `target lvl=${lvl} resist=${fmtNum(res / 100)};`,
+    // hp makes gcsim end the run when the action list is finished (damage mode);
+    // it is large enough that the enemy never dies.
+    targetLine: `target lvl=${lvl} resist=${fmtNum(res / 100)} hp=${TARGET_HP};`,
     problems,
   }
 }
@@ -197,17 +200,54 @@ export function stepToGcsim(step: RotStep, gc: string): string {
     ? `[${params.map(([k, v]) => `${k}=${v}`).join(',')}]`
     : ''
   const rep = step.repeat > 1 ? `:${step.repeat}` : ''
+  if (step.cyclic !== undefined) {
+    // gcsim: each `charge` is one cyclic hit, `charge[final=1]` performs the finisher
+    const n = Math.max(1, Math.round(step.cyclic))
+    const one = `${gc} charge${n > 1 ? `:${n}` : ''}; ${gc} charge[final=1];`
+    return Array(Math.max(1, step.repeat)).fill(one).join(' ')
+  }
   return `${gc} ${step.action}${p}${rep};`
 }
+
+const TARGET_HP = 1e15
+/** safety cap only: the run ends when the last action is done */
+const MAX_SECONDS = 3600
+/** run-time cap per rotation repeat; reaching it means an action never became ready */
+export const CAP_PER_ROTATION = 120
+export const capSeconds = (rotations: number) =>
+  Math.min(MAX_SECONDS, CAP_PER_ROTATION * Math.max(1, rotations))
 
 /** the marker printed at the start of every loop, used to measure rotation length */
 export const LOOP_MARK = '@rotation_start'
 
 export function buildConfig(doc: RotationDoc, team: GcTeam): string {
   const gcOf = new Map(team.members.map((m) => [m.teamCharId, m.gc]))
-  const steps = doc.steps
-    .filter((s) => gcOf.has(s.teamCharId))
-    .map((s) => stepToGcsim(s, gcOf.get(s.teamCharId)!))
+  const infoOf = new Map(team.members.map((m) => [m.teamCharId, m.info]))
+  const steps: string[] = []
+  let prev: RotStep | undefined
+  for (const s of doc.steps) {
+    const gc = gcOf.get(s.teamCharId)
+    if (!gc) continue
+    if (
+      s.action === 'charge' &&
+      s.cyclic === undefined &&
+      needsAttackBeforeCharge(gc)
+    ) {
+      // N1 + charged attack, as gcsim requires for this character
+      const one = { ...s, repeat: 1 }
+      for (let k = 0; k < Math.max(1, s.repeat); k++) {
+        const afterAttack =
+          k === 0 &&
+          prev?.action === 'attack' &&
+          prev.teamCharId === s.teamCharId &&
+          chargeAllowedAfter(gc, prev.repeat)
+        steps.push(
+          `${afterAttack ? '' : `${gc} attack; `}${stepToGcsim(one, gc)}`
+        )
+      }
+    } else steps.push(stepToGcsim(s, gc))
+    if (s.action !== 'wait') prev = s
+  }
   const firstChar = doc.steps.find(
     (s) => gcOf.has(s.teamCharId) && s.action !== 'wait'
   )
@@ -216,12 +256,11 @@ export function buildConfig(doc: RotationDoc, team: GcTeam): string {
     : team.members[0]?.gc
   const opts = [
     `iteration=${Math.max(1, doc.iterations | 0)}`,
-    `duration=${doc.duration}`,
+    `duration=${capSeconds(doc.rotations)}`,
   ]
   if (doc.humanDelays) opts.push('frame_defaults=human')
-  const body = [`print("${LOOP_MARK}");`, ...steps]
-    .map((l) => `  ${l}`)
-    .join('\n')
+  const body = [`print("${LOOP_MARK}");`, ...steps].join('\n')
+  const n = Math.max(1, Math.round(doc.rotations || 1))
   return [
     `options ${opts.join(' ')};`,
     team.targetLine,
@@ -230,7 +269,9 @@ export function buildConfig(doc: RotationDoc, team: GcTeam): string {
     team.charLines,
     `active ${active};`,
     '',
-    doc.loop ? `while 1 {\n${body}\n}` : body,
+    Array.from({ length: n }, (_, k) => `# rotation ${k + 1}\n${body}`).join(
+      '\n\n'
+    ),
     '',
   ].join('\n')
 }

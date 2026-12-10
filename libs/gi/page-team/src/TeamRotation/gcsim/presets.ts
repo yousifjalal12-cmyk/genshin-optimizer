@@ -1,0 +1,225 @@
+/**
+ * Beginner-friendly action buttons built from gcsim's own action params.
+ *
+ * Nothing here is game data: every label, option and default comes from the
+ * param descriptions in gcsim's config.yml files (see gcsimCatalog.json).
+ * Params are classified as:
+ *  - variant : "0 for X (default), 1 for Y …"  -> one button per option
+ *  - count   : "Number of …" / hits / ticks      -> a number field on the step
+ *  - seconds : "value between 1 and N for Hold"  -> seconds field (sent as frames)
+ *  - advanced: projectile travel, delays, collision… -> hidden, gcsim default
+ * Special composite: characters whose charged attack is a spin (Mavuika's
+ * Flamestrider, Noelle) get "cyclic hits + final hit" (gcsim: every `charge`
+ * is one cyclic hit, `charge[final=1]` performs the finisher).
+ */
+import type { GcAction } from '../types'
+import chargeRules from './chargeRules.json'
+import type { GcCharInfo } from './config'
+
+export type ParamKind = 'variant' | 'count' | 'seconds' | 'advanced'
+
+export interface ParamInfo {
+  key: string
+  kind: ParamKind
+  desc: string
+  /** for count/seconds: gcsim's min/max/default when the description states them */
+  min?: number
+  max?: number
+  def?: number
+}
+
+export interface ActionButton {
+  id: string
+  action: GcAction
+  /** short option label taken from gcsim's description (e.g. "Hold", "Frostflake Arrow") */
+  option?: string
+  params: Record<string, number>
+  /** composite: N cyclic charged hits + final hit */
+  cyclic?: boolean
+  /** a normal attack is added before it (gcsim requires it for this character) */
+  n1?: boolean
+}
+
+const ADVANCED =
+  /travel|delay|collision|buffered|glide_cancel|direction|release|nobehind|charge_cancel|early_cancel|hitweakpoint|construct_limit|max_amulets|pickup|marked|^enter$|man_chai|bomb|kindling|wreath|prestack|ushihit|no_limit|noscreen|no_meteorite|skip_ticks|hold_c4|^f$|^final$|^frames$/i
+
+const num = (s: string | undefined) => (s === undefined ? undefined : Number(s))
+
+/** "0 for Tap (default), 1 for Hold Lv. 1" -> [{v:0,label:"Tap",def:true},{v:1,label:"Hold Lv. 1"}] */
+export function parseOptions(
+  desc: string
+): { v: number; label: string; def: boolean }[] {
+  const out: { v: number; label: string; def: boolean }[] = []
+  const re =
+    /(\d+)(?:\/\d+)*\s+(?:for|to use)\s+((?:[^,;.]|\.(?=\s*\d))+?)(\s*\(default\))?(?=[,;]|\.(?:\s+[A-Z]|\s*$)|$)/gi
+  let m: RegExpExecArray | null
+  while ((m = re.exec(desc))) {
+    const label = m[2].replace(/\s+/g, ' ').trim()
+    if (!label || /^value/i.test(label)) continue
+    out.push({ v: Number(m[1]), label, def: !!m[3] })
+  }
+  const seen = new Set<number>()
+  return out.filter((o) => (seen.has(o.v) ? false : (seen.add(o.v), true)))
+}
+
+/** gcsim's default for a variant param: the option marked "(default)", else 0 */
+export const defaultOption = (desc: string) =>
+  parseOptions(desc).find((o) => o.def)?.v ??
+  Number(/default(?: is)?\s*(\d+)/i.exec(desc)?.[1] ?? 0)
+
+export function classify(key: string, desc: string): ParamInfo {
+  const d = desc ?? ''
+  const range = /between\s+(\d+)\s+and\s+(\d+)/i.exec(d)
+  const minMax = /min(?:imum)?\.?\s*(\d+).*?max(?:imum)?\.?\s*(\d+)/i.exec(d)
+  const maxOnly = /max(?:imum)?\.?\s*(\d+)/i.exec(d)
+  const def = /default(?: is)?\s*(\d+)/i.exec(d)
+  // a hold measured in frames ("value between 1 and 809 for Hold. The number determines the E duration")
+  // a hold measured in frames ("Frames to hold bunny for")
+  if (/^frames to /i.test(d)) return { key, kind: 'seconds', desc: d, min: 0 }
+  if (ADVANCED.test(key)) return { key, kind: 'advanced', desc: d }
+  // on/off switches described as "Default 0 (false), non-zero value for true" or "non-zero value for X"
+  if (/non-zero|\(false\)|^if 1,/i.test(d))
+    return { key, kind: 'variant', desc: d }
+  if (range && /for hold|hold/i.test(d) && /value between/i.test(d))
+    return {
+      key,
+      kind: 'seconds',
+      desc: d,
+      min: num(range[1]),
+      max: num(range[2]),
+    }
+  if (ADVANCED.test(key)) return { key, kind: 'advanced', desc: d }
+  if (parseOptions(d).length >= 2) return { key, kind: 'variant', desc: d }
+  if (
+    /^number of|hits|ticks|bullets|beams|jade|screen|bounce|mine|counter|stacks|seconds to extend/i.test(
+      d
+    ) ||
+    /hits|ticks|bullets|beams|jade|screen|bounce|mine|counter|extend|recast/i.test(
+      key
+    )
+  ) {
+    if (/^recast$/.test(key)) return { key, kind: 'variant', desc: d }
+    return {
+      key,
+      kind: 'count',
+      desc: d,
+      min: num(minMax?.[1]) ?? num(range?.[1]),
+      max: num(minMax?.[2]) ?? num(range?.[2]) ?? num(maxOnly?.[1]),
+      def: num(def?.[1]),
+    }
+  }
+  if (/^recast$|^hold$|^short_hold$|^short$/.test(key))
+    return { key, kind: 'variant', desc: d }
+  return { key, kind: 'advanced', desc: d }
+}
+
+export function paramsOf(
+  info: GcCharInfo | undefined,
+  action: GcAction
+): ParamInfo[] {
+  if (!info) return []
+  if (action === 'wait') return []
+  return (info.params[action] ?? []).map((k) =>
+    classify(k, info.abilities[action]?.params[k] ?? '')
+  )
+}
+
+/**
+ * gcsim refuses a charged attack unless a normal attack came right before it
+ * for these characters (sword/polearm rule in gcsim's character template plus
+ * character-specific checks). Measured in gcsim: the value is the number of
+ * normal attacks after which the combo resets and a charge is refused again.
+ */
+const CHARGE_RULES = (
+  chargeRules as { needsAttack: Record<string, number | null> }
+).needsAttack
+// measured on lumine*; aether* is the same character in gcsim
+const ruleKey = (gc: string) => gc.replace(/^aether/, 'lumine')
+export const needsAttackBeforeCharge = (gc: string) =>
+  ruleKey(gc) in CHARGE_RULES
+/** may `charge` follow `attack:n` directly? */
+export const chargeAllowedAfter = (gc: string, n: number) => {
+  if (!needsAttackBeforeCharge(gc)) return true
+  const reset = CHARGE_RULES[ruleKey(gc)]
+  return n > 0 && (reset === null || n % reset !== 0)
+}
+
+/** label of an on/off switch, from gcsim's wording */
+function switchLabel(p: ParamInfo): string {
+  const nz = /non-zero value for ([^,.;]+)/i.exec(p.desc)?.[1]
+  if (nz && !/^true$/i.test(nz.trim())) return nz.trim()
+  const first = p.desc
+    .split(/\.\s+(?=[A-Z])/)[0]
+    .replace(/^if 1,\s*/i, '')
+    .replace(/\s*default.*$/i, '')
+    .trim()
+  return first.length > 0 && first.length <= 60
+    ? first
+    : p.key.replace(/_/g, ' ')
+}
+
+/** characters whose charged attack is a spin of cyclic hits ended by a finisher (from gcsim's charge.go) */
+const CYCLIC_CHARGE = new Set(['mavuika', 'noelle'])
+
+export function buttonsFor(
+  gc: string,
+  info: GcCharInfo | undefined,
+  actions: GcAction[]
+): ActionButton[] {
+  const out: ActionButton[] = []
+  for (const a of actions) {
+    const ps = paramsOf(info, a)
+    if (a === 'charge' && CYCLIC_CHARGE.has(gc)) {
+      out.push({ id: `${a}:cyclic`, action: a, params: {}, cyclic: true })
+      continue
+    }
+    const variants = ps.filter((p) => p.kind === 'variant')
+    const seconds = ps.find((p) => p.kind === 'seconds')
+    // plain button = gcsim's default; its label is the default option when one param has options
+    const main = variants.find((v) => parseOptions(v.desc).length >= 2)
+    const mainDefault = main
+      ? parseOptions(main.desc).find((o) => o.v === defaultOption(main.desc))
+      : undefined
+    const tapLabel = seconds
+      ? parseOptions(seconds.desc).find((o) => o.v === 0)?.label
+      : undefined
+    out.push({
+      id: a,
+      action: a,
+      option: mainDefault?.label ?? tapLabel,
+      params: {},
+    })
+    for (const v of variants) {
+      const opts = parseOptions(v.desc)
+      const dv = defaultOption(v.desc)
+      for (const o of opts) {
+        if (o.v === dv) continue
+        const label = /^true$/i.test(o.label) ? switchLabel(v) : o.label
+        out.push({
+          id: `${a}:${v.key}=${o.v}`,
+          action: a,
+          option: label,
+          params: { [v.key]: o.v },
+        })
+      }
+      // binary switches gcsim describes without "N for X" wording (e.g. short_hold "1 for Short Hold" is parsed; this covers the rest)
+      if (opts.length === 0 || (opts.length === 1 && opts[0].v === dv))
+        out.push({
+          id: `${a}:${v.key}=1`,
+          action: a,
+          option: switchLabel(v),
+          params: { [v.key]: 1 },
+        })
+    }
+    if (seconds)
+      out.push({
+        id: `${a}:${seconds.key}:hold`,
+        action: a,
+        option: 'Hold',
+        params: { [seconds.key]: Math.min(seconds.max ?? 60, 60) },
+      })
+  }
+  if (needsAttackBeforeCharge(gc))
+    for (const b of out) if (b.action === 'charge' && !b.cyclic) b.n1 = true
+  return out
+}

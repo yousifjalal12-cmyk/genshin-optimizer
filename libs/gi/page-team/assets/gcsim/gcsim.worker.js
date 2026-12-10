@@ -4,8 +4,9 @@
 //   -> { id, ok: true, data } | { id, ok: false, error } | { id, progress } (during 'run')
 importScripts('./wasm_exec.js')
 
-const ready = (async () => {
-  const go = new Go()
+let go
+const start = async () => {
+  go = new Go()
   const url = new URL('./main.wasm', self.location.href)
   let result
   try {
@@ -15,7 +16,16 @@ const ready = (async () => {
     result = await WebAssembly.instantiate(buf, go.importObject)
   }
   go.run(result.instance)
-})()
+}
+let ready = start()
+// a Go panic (or out of memory) ends the program: start a fresh one for the next request
+const alive = async () => {
+  await ready
+  if (go.exited) {
+    ready = start()
+    await ready
+  }
+}
 
 const errorOf = (out) => {
   if (typeof out !== 'string' || !out.startsWith('{"error"')) return undefined
@@ -29,7 +39,7 @@ const errorOf = (out) => {
 self.onmessage = async (e) => {
   const { id, type, cfg, seed, iterations } = e.data
   try {
-    await ready
+    await alive()
     if (type === 'validate') {
       const out = validateConfig(cfg)
       const err = errorOf(out)
@@ -39,7 +49,10 @@ self.onmessage = async (e) => {
     }
     if (type === 'sample') {
       const out = sample(cfg, String(seed ?? '0'))
-      const err = errorOf(out)
+      const err =
+        typeof out !== 'string'
+          ? 'gcsim stopped unexpectedly (engine restarted)'
+          : errorOf(out)
       return self.postMessage(
         err ? { id, ok: false, error: err } : { id, ok: true, data: out }
       )

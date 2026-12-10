@@ -29,15 +29,21 @@ export interface RotStep {
   params: Record<string, number>
   /** gcsim repeat count, e.g. attack:4 */
   repeat: number
+  /**
+   * spin charged attacks (Mavuika's Flamestrider, Noelle): number of cyclic
+   * hits; the finisher is added after them (`charge:N; charge[final=1];`)
+   */
+  cyclic?: number
 }
 
 export interface RotationDoc {
   version: 3
   steps: RotStep[]
-  /** repeat the action list until the duration ends (`while 1 { ... }`) */
-  loop: boolean
-  /** simulated seconds (gcsim `options duration`) */
-  duration: number
+  /**
+   * how many times the action list is performed. The simulation ends when the
+   * last action is done, so its length comes from gcsim's frame data.
+   */
+  rotations: number
   /** gcsim iterations for the averaged statistics */
   iterations: number
   /** gcsim `options frame_defaults=human` (gcsim's human-delay preset) */
@@ -51,13 +57,14 @@ export interface RotationDoc {
 export const defaultRotation = (): RotationDoc => ({
   version: 3,
   steps: [],
-  loop: true,
-  duration: 90,
+  rotations: 3,
   iterations: 100,
   humanDelays: false,
   enemyEnergy: false,
   seed: '1',
 })
+
+export const MAX_ROTATIONS = 30
 
 const ACTIONS: GcAction[] = [
   'attack',
@@ -83,6 +90,10 @@ export function migrateRotation(raw: unknown): RotationDoc {
     ...d,
     ...r,
     version: 3,
+    rotations: Math.min(
+      MAX_ROTATIONS,
+      Math.max(1, Math.round(Number(r.rotations) || d.rotations))
+    ),
     steps: Array.isArray(r.steps)
       ? r.steps.filter(
           (s) =>

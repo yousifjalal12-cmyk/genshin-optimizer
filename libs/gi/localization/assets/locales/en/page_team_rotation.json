@@ -4,21 +4,29 @@
   "engine": "Simulation engine (frames, cooldowns, energy, ICD, automatic hits, every buff with its duration/stacks/refresh): TC-validated",
   "noMembers": "Add characters to the team first.",
   "settings": {
-    "duration": "Simulated seconds",
     "iterations": "Iterations",
     "seed": "Sample seed",
-    "loop": "Repeat the rotation (while 1)",
     "human": "Human delays (gcsim frame_defaults=human)",
     "enemyEnergy": "Enemy particles (energy every interval=480,720 amount=1)",
-    "advanced": "Advanced"
+    "advanced": "Advanced",
+    "rotations": "Rotation repeats",
+    "length": "Rotation length (from gcsim frames)",
+    "lengthValue": "{{one}}s each · {{total}}s total",
+    "capped": "— stopped (see warning)"
   },
   "add": {
     "title": "Add actions",
-    "hint": "Only actions gcsim implements for each character are shown; tooltips are gcsim's own notes. Swaps are automatic (gcsim applies the swap cooldown), and an action that isn't ready (cooldown/energy) makes gcsim wait — that downtime is counted in the rotation length.",
+    "hint": "Tap a button to add it. The time each action takes comes from gcsim's frame data (TC), swaps and cooldown waits are added automatically.",
     "unsupported": "not implemented in gcsim",
     "frames": "Notes & frame-data sources (TC)",
-    "waitFrames": "Frames (60 = 1s)",
-    "wait": "Add wait"
+    "wait": "Add wait",
+    "cyclic": "Cyclic hits",
+    "waitSeconds": "Seconds",
+    "framesHint": "Every action's frames are gcsim's, counted by the TC sources below.",
+    "n1": "N1 +",
+    "more": "More actions (plunge, dash, jump, walk)",
+    "less": "Fewer actions",
+    "plungeTip": "In gcsim a plunge only works while airborne: after Xianyun's skill/burst, or the character's own setup (e.g. Xiao: jump first; Venti, Alhaitham, Chiori: hold E first; Wanderer, Chasca, Ifa: when their skill ends). Otherwise gcsim refuses it."
   },
   "action": {
     "attack": "Normal attack",
@@ -44,11 +52,15 @@
     "repeat": "Repeat",
     "duplicate": "Duplicate",
     "delete": "Delete",
-    "waitTip": "frames to wait (60 = 1 second)",
     "default": "default",
-    "whatParams": "What do these numbers mean? (gcsim)",
     "emptyDefault": "Leave a field empty to use gcsim's default. Descriptions below are gcsim's own.",
-    "noDesc": "(no description in gcsim)"
+    "noDesc": "(no description in gcsim)",
+    "seconds": "Seconds",
+    "cyclic": "Cyclic hits",
+    "final": "+ final hit",
+    "holdSeconds": "Hold (s)",
+    "more": "Details",
+    "cyclicTip": "gcsim: each cyclic hit is one `charge`; the final hit is added after them (`charge[final=1]`). Set how many cyclic hits you do before the final hit."
   },
   "config": {
     "title": "Generated gcsim config (from the GO team)",
@@ -59,7 +71,9 @@
     "stale": "results are from an older rotation",
     "sampling": "simulating sample…",
     "empty": "Add actions to the rotation to simulate it.",
-    "runToSee": "Press Run to see the averaged results (DPS, energy, waiting times). The other tabs already show one simulated run."
+    "runToSee": "Press Run to see the averaged results (DPS, energy, waiting times). The other tabs already show one simulated run.",
+    "stateError": "gcsim refused an action in the state it was used in (a game rule, e.g. plunges need to be airborne, some actions only work during/after a skill). Change the order or remove that action.",
+    "capped": "The run stopped at the {{s}}s safety limit: an action never became ready (e.g. a burst without enough energy). Add actions that generate energy, turn on enemy particles, or remove that action."
   },
   "stats": {
     "title": "Average over {{n}} iterations",
