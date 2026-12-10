@@ -187,7 +187,7 @@ export function goTeamToGcsim(
     charLines: lines.join('\n'),
     // hp makes gcsim end the run when the action list is finished (damage mode);
     // it is large enough that the enemy never dies.
-    targetLine: `target lvl=${lvl} resist=${fmtNum(res / 100)} hp=${TARGET_HP};`,
+    targetLine: `target lvl=${lvl} resist=${fmtNum(res / 100)} radius=2 pos=0,2.4 hp=${TARGET_HP};`,
     problems,
   }
 }

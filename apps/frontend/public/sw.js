@@ -1,10 +1,12 @@
 /*
  * Service worker: makes Genshin Optimizer installable and usable offline.
  * - page navigations: network first, cached copy when offline
- * - everything else from this origin (hashed bundles, images, locales, the gcsim
- *   engine): served from cache, refreshed in the background (stale-while-revalidate)
+ * - files whose name carries a build hash (bundles): cache first, they never change
+ * - everything else (locales, the gcsim engine, images): network first, so an
+ *   update is used at once; the cached copy is the offline fallback
  */
-const CACHE = 'go-app-v2'
+const CACHE = 'go-app-v3'
+const HASHED = /[-.][A-Za-z0-9_-]{8,}\.(js|css|woff2?)$/
 
 self.addEventListener('install', () => self.skipWaiting())
 
@@ -49,18 +51,17 @@ self.addEventListener('fetch', (event) => {
   event.respondWith(
     (async () => {
       const cache = await caches.open(CACHE)
-      const cached = await cache.match(req)
-      const network = fetch(req)
-        .then((res) => {
-          if (res.ok && res.type === 'basic') cache.put(req, res.clone())
-          return res
-        })
-        .catch(() => undefined)
-      if (cached) {
-        event.waitUntil(network)
-        return cached
+      if (HASHED.test(url.pathname)) {
+        const cached = await cache.match(req)
+        if (cached) return cached
       }
-      return (await network) || Response.error()
+      try {
+        const res = await fetch(req)
+        if (res.ok && res.type === 'basic') cache.put(req, res.clone())
+        return res
+      } catch {
+        return (await cache.match(req)) || Response.error()
+      }
     })()
   )
 })
