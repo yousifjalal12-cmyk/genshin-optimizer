@@ -19,9 +19,8 @@ if [ ! -d "$WORK/.git" ]; then
 fi
 git -C "$WORK" fetch --depth 1 origin "$COMMIT"
 git -C "$WORK" checkout --quiet --force "$COMMIT"
-# GO Rotation patches: (1) safety cap: in damage mode gcsim ignores the duration, so an action that never
-# becomes ready (e.g. a burst without energy) would run until out of memory;
-# (2) Mavuika charge[final=1,nospin=1]: the final hit only (user option)
+# GO Rotation patch, safety cap: in damage mode gcsim ignores the duration, so an action that never
+# becomes ready (e.g. a burst without energy) would run until out of memory
 git -C "$WORK" apply "$HERE/gcsim-go-rotation.patch"
 (cd "$WORK/cmd/wasm" && GOOS=js GOARCH=wasm go build -trimpath -ldflags="-s -w" -o "$HERE/assets/gcsim/main.wasm" .)
 cp "$(go env GOROOT)/lib/wasm/wasm_exec.js" "$HERE/assets/gcsim/wasm_exec.js"

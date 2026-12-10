@@ -959,16 +959,13 @@ function useButtonLabel() {
     action: GcAction
     option?: string
     cyclic?: boolean
-    finalOnly?: boolean
     n1?: boolean
   }) => {
     const base = b.cyclic
       ? `${t(`action.${b.action}`)} · ${t('add.cyclic')}`
-      : b.finalOnly
-        ? `${t(`action.${b.action}`)} · ${t('add.finalOnly')}`
-        : b.option
-          ? `${t(`action.${b.action}`)} · ${b.option}`
-          : t(`action.${b.action}`)
+      : b.option
+        ? `${t(`action.${b.action}`)} · ${b.option}`
+        : t(`action.${b.action}`)
     return b.n1 ? `${t('add.n1')} ${base}` : base
   }
 }

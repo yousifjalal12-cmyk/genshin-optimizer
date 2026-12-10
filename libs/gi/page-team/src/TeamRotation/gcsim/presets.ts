@@ -38,8 +38,6 @@ export interface ActionButton {
   cyclic?: boolean
   /** a normal attack is added before it (gcsim requires it for this character) */
   n1?: boolean
-  /** Mavuika: the final hit alone (`charge[final=1]`) */
-  finalOnly?: boolean
 }
 
 const ADVANCED =
@@ -235,15 +233,6 @@ export function buttonsFor(
     const ps = paramsOf(info, a)
     if (a === 'charge' && CYCLIC_CHARGE.has(gc)) {
       out.push({ id: `${a}:cyclic`, action: a, params: {}, cyclic: true })
-      // user option: the final hit alone (gcsim patched with charge[nospin=1], see
-      // gcsim-go-rotation.patch); gcsim itself counts the minimum spin's hit
-      if (gc === 'mavuika')
-        out.push({
-          id: `${a}:short`,
-          action: a,
-          params: { final: 1, nospin: 1 },
-          finalOnly: true,
-        })
       continue
     }
     for (const [key, extra] of Object.entries(
