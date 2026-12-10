@@ -11,7 +11,11 @@ import type { UIData } from '@genshin-optimizer/gi/uidata'
 import { input } from '@genshin-optimizer/gi/wr'
 import type { RotationDoc, RotStep } from '../types'
 import catalog from './gcsimCatalog.json'
-import { chargeAllowedAfter, needsAttackBeforeCharge } from './presets'
+import {
+  CYCLIC_MAX,
+  chargeAllowedAfter,
+  needsAttackBeforeCharge,
+} from './presets'
 
 export interface GcCharInfo {
   shortcuts: string[]
@@ -202,7 +206,10 @@ export function stepToGcsim(step: RotStep, gc: string): string {
   const rep = step.repeat > 1 ? `:${step.repeat}` : ''
   if (step.cyclic !== undefined) {
     // gcsim: each `charge` is one cyclic hit, `charge[final=1]` performs the finisher
-    const n = Math.max(1, Math.round(step.cyclic))
+    const n = Math.min(
+      CYCLIC_MAX[gc] ?? 9,
+      Math.max(1, Math.round(step.cyclic))
+    )
     const one = `${gc} charge${n > 1 ? `:${n}` : ''}; ${gc} charge[final=1];`
     return Array(Math.max(1, step.repeat)).fill(one).join(' ')
   }

@@ -73,7 +73,12 @@ import {
   type GcTeam,
   goTeamToGcsim,
 } from './gcsim/config'
-import { type ActionButton, buttonsFor, paramsOf } from './gcsim/presets'
+import {
+  type ActionButton,
+  buttonsFor,
+  CYCLIC_MAX,
+  paramsOf,
+} from './gcsim/presets'
 import { type ParsedSample, parseSample } from './gcsim/sample'
 import {
   type GcAction,
@@ -1001,7 +1006,7 @@ function StepsList({
                   label={t('steps.cyclic')}
                   value={s.cyclic}
                   min={1}
-                  max={50}
+                  max={(m && CYCLIC_MAX[m.gc]) ?? 9}
                   width={110}
                   onChange={(v) =>
                     set(s.id, { cyclic: Math.max(1, Math.round(v ?? 1)) })

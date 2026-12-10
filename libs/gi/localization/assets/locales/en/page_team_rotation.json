@@ -60,7 +60,7 @@
     "final": "+ final hit",
     "holdSeconds": "Hold (s)",
     "more": "Details",
-    "cyclicTip": "gcsim: each cyclic hit is one `charge`; the final hit is added after them (`charge[final=1]`). Set how many cyclic hits you do before the final hit."
+    "cyclicTip": "gcsim: each cyclic hit is one `charge`, the final hit is added after them (`charge[final=1]`). Maximum 9: gcsim ends the spin by itself after that (Mavuika: 6.25s charge limit or when Nightsoul runs out, one hit every 0.7s; Noelle: 5s limit, one hit every ~0.48s)."
   },
   "config": {
     "title": "Generated gcsim config (from the GO team)",

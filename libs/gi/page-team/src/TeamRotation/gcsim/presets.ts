@@ -160,6 +160,13 @@ function switchLabel(p: ParamInfo): string {
 
 /** characters whose charged attack is a spin of cyclic hits ended by a finisher (from gcsim's charge.go) */
 const CYCLIC_CHARGE = new Set(['mavuika', 'noelle'])
+/**
+ * most cyclic hits before gcsim ends the spin by itself (measured in gcsim):
+ * Mavuika: charge capped at 375f (bikeChargeAttackMaximumDuration), one hit
+ * every 42f -> 9; Noelle: 5s charge limit, one hit every 29f -> 9.
+ * More would make gcsim insert the finisher early and start a new charge.
+ */
+export const CYCLIC_MAX: Record<string, number> = { mavuika: 9, noelle: 9 }
 
 export function buttonsFor(
   gc: string,

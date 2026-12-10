@@ -238,7 +238,7 @@ function CoverArea({
         display: 'flex',
         position: 'relative',
         // phones: the splash art doesn't need to fill the whole screen
-        maxWidth: { xs: 300, sm: 'none' },
+        maxWidth: { xs: 300, sm: 340, md: 'none' },
         mx: 'auto',
       }}
     >

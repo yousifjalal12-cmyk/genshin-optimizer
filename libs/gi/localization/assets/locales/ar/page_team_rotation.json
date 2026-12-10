@@ -60,7 +60,7 @@
     "final": "+ ضربة final",
     "holdSeconds": "مدة الضغط (ث)",
     "more": "تفاصيل",
-    "cyclicTip": "حسب gcsim: كل ضربة cyclic هي `charge` واحدة، وبعدها تنضاف ضربة الـfinal تلقائياً (`charge[final=1]`). حدد كم ضربة cyclic تسوي قبل الـfinal."
+    "cyclicTip": "حسب gcsim: كل ضربة cyclic هي `charge` واحدة، وبعدها تنضاف ضربة الـfinal (`charge[final=1]`). الحد الأعلى 9: بعدها gcsim ينهي الدوران بنفسه (Mavuika: حد الشحن 6.25 ث أو لما يخلص Nightsoul، ضربة كل 0.7 ث؛ Noelle: حد 5 ث، ضربة كل ~0.48 ث)."
   },
   "config": {
     "title": "إعدادات gcsim المولّدة (من فريق GO)",
