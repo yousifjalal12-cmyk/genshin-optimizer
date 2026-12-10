@@ -43,7 +43,11 @@
     "repeat": "Repeat",
     "duplicate": "Duplicate",
     "delete": "Delete",
-    "waitTip": "frames to wait (60 = 1 second)"
+    "waitTip": "frames to wait (60 = 1 second)",
+    "default": "default",
+    "whatParams": "What do these numbers mean? (gcsim)",
+    "emptyDefault": "Leave a field empty to use gcsim's default. Descriptions below are gcsim's own.",
+    "noDesc": "(no description in gcsim)"
   },
   "config": {
     "title": "Generated gcsim config (from the GO team)",

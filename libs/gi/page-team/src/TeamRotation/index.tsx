@@ -717,40 +717,64 @@ function StepsTable({
                         )}
                       </Select>
                     </TableCell>
-                    <TableCell>
+                    <TableCell sx={{ minWidth: 220 }}>
                       <Box sx={{ display: 'flex', gap: 0.5, flexWrap: 'wrap' }}>
                         {allowed.map((p) => (
-                          <Tooltip
+                          <TextField
                             key={p}
-                            title={
-                              s.action === 'wait'
-                                ? t('steps.waitTip')
-                                : (m?.info?.abilities[s.action]?.params[p] ??
-                                  '')
-                            }
-                          >
-                            <TextField
-                              size="small"
-                              type="number"
-                              label={p}
-                              value={s.params[p] ?? ''}
-                              onChange={(e) => {
-                                const { [p]: _, ...rest } = s.params
-                                set(s.id, {
-                                  params:
-                                    e.target.value === ''
-                                      ? rest
-                                      : {
-                                          ...rest,
-                                          [p]: Math.round(+e.target.value),
-                                        },
-                                })
-                              }}
-                              sx={{ width: 100, '& input': { py: 0.5 } }}
-                            />
-                          </Tooltip>
+                            size="small"
+                            type="number"
+                            label={p}
+                            placeholder={t('steps.default')}
+                            value={s.params[p] ?? ''}
+                            onChange={(e) => {
+                              const { [p]: _, ...rest } = s.params
+                              set(s.id, {
+                                params:
+                                  e.target.value === ''
+                                    ? rest
+                                    : {
+                                        ...rest,
+                                        [p]: Math.round(+e.target.value),
+                                      },
+                              })
+                            }}
+                            slotProps={{ inputLabel: { shrink: true } }}
+                            sx={{ width: 100, '& input': { py: 0.5 } }}
+                          />
                         ))}
                       </Box>
+                      {allowed.length > 0 && (
+                        <Box
+                          component="details"
+                          sx={{
+                            mt: 0.5,
+                            fontSize: 12,
+                            opacity: 0.85,
+                            maxWidth: 420,
+                          }}
+                        >
+                          <Box component="summary" sx={{ cursor: 'pointer' }}>
+                            {t('steps.whatParams')}
+                          </Box>
+                          <Box sx={{ mt: 0.5 }}>{t('steps.emptyDefault')}</Box>
+                          {allowed.map((p) => (
+                            <Box key={p} sx={{ mt: 0.5 }}>
+                              <b>{p}</b>:{' '}
+                              {s.action === 'wait'
+                                ? t('steps.waitTip')
+                                : (m?.info?.abilities[s.action]?.params[p] ??
+                                  t('steps.noDesc'))}
+                            </Box>
+                          ))}
+                          {s.action !== 'wait' &&
+                          m?.info?.abilities[s.action]?.note ? (
+                            <Box sx={{ mt: 0.5, fontStyle: 'italic' }}>
+                              {m.info.abilities[s.action].note}
+                            </Box>
+                          ) : null}
+                        </Box>
+                      )}
                     </TableCell>
                     <TableCell>
                       {s.action !== 'wait' && (
