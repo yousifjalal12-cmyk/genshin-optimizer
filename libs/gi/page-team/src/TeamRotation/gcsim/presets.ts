@@ -178,8 +178,13 @@ const CYCLIC_CHARGE = new Set(['mavuika', 'noelle'])
  * More would make gcsim insert the finisher early and start a new charge.
  */
 export const CYCLIC_MAX: Record<string, number> = { mavuika: 9, noelle: 9 }
-/** Mavuika: `charge[final=1]` alone is the final hit without cyclic hits (gcsim's `final` param) */
-export const CYCLIC_MIN: Record<string, number> = { mavuika: 0, noelle: 1 }
+/**
+ * At least 1 cyclic hit: a new Flamestrider charge always spins for
+ * bikeChargeAttackMinimumDuration (50f) before the final can happen, and that
+ * spin hits the enemy (gcsim BikeChargeAttackFinal). Measured: `charge[final=1]`
+ * alone gives the same 1 cyclic + final as `charge; charge[final=1]`, 31f later.
+ */
+export const CYCLIC_MIN: Record<string, number> = { mavuika: 1, noelle: 1 }
 
 /**
  * Ways an action may end, from gcsim's own code/param descriptions:

@@ -1341,7 +1341,7 @@ function StepsList({
             {s.cyclic !== undefined && (
               <NumField
                 label={t('steps.cyclic')}
-                value={s.cyclic}
+                value={Math.max((m && CYCLIC_MIN[m.gc]) ?? 1, s.cyclic)}
                 min={(m && CYCLIC_MIN[m.gc]) ?? 1}
                 max={(m && CYCLIC_MAX[m.gc]) ?? 9}
                 width={110}

@@ -181,7 +181,7 @@
     "none": "Next action cancels"
   },
   "endingTip": {
-    "mavuika": "gcsim (Mavuika charge.go): Dash, Jump, E, Q or a swap right after the cyclic hits cancel the final hit; a normal attack or walk lets the final hit play. 0 cyclic = the shortest charge gcsim allows (charge[final=1]): it still lands 1 cyclic hit before the final hit (50f minimum charge).",
+    "mavuika": "gcsim (Mavuika charge.go): Dash, Jump, E, Q or a swap right after the cyclic hits cancel the final hit; a normal attack or walk lets the final hit play. There is always at least 1 cyclic hit: a new charge spins for at least 50 frames before the final can happen, and that spin hits the enemy.",
     "noelle": "gcsim (Noelle charge.go): Dash, Jump or a swap cancel the finisher; E and Q do not (the finisher still plays before them).",
     "neuvillette": "gcsim: with fewer ticks than the maximum, the next action must be Burst, Skill, Dash or Jump. 'Next action cancels' = put E or Q right after this step.",
     "sigewinne": "gcsim: with fewer ticks than the maximum, the next action must be Dash or Jump.",
