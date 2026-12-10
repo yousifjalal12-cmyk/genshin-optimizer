@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Genshin Optimizer</title>
+    <base href="" />
+
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <script>
+      // Phones: lay the interface out on ~634 css px (65% scale) so pages fit;
+      // touch targets are then enlarged in the theme (pointer: coarse)
+      ;(function () {
+        var w = Math.min(screen.width, screen.height)
+        if (w < 600) {
+          var scale = Math.max(0.6, Math.min(1, Math.round((w / 634) * 100) / 100))
+          document
+            .querySelector('meta[name="viewport"]')
+            .setAttribute(
+              'content',
+              'width=device-width, initial-scale=' + scale
+            )
+        }
+      })()
+    </script>
+    <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png" />
+    <link rel="icon" type="image/png" sizes="32x32" href="./favicon-32x32.png" />
+    <link rel="icon" type="image/png" sizes="16x16" href="./favicon-16x16.png" />
+    <link rel="manifest" href="./site.webmanifest" />
+    <meta name="theme-color" content="#0c1020" />
+    <!-- installable app (PWA) on iOS: launch full screen from the home screen -->
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black" />
+    <meta name="apple-mobile-web-app-title" content="GO" />
+    <meta
+      name="Description"
+      content="The Ultimate Genshin Impact calculator, that allows you to min-max your characters according to how you play, using what you have."
+    />
+    <meta property="og:site_name" content="Genshin Optimizer" />
+    <meta
+      property="og:url"
+      content="https://frzyc.github.io/genshin-optimizer"
+    />
+    <meta property="og:title" content="Artifact Optimizer for Genshin Impact" />
+    <meta
+      property="og:description"
+      content="The Ultimate Genshin Impact calculator, that allows you to min-max your characters according to how you play, using what you have."
+    />
+    <meta property="og:type" content="website" />
+    <script type="module" crossorigin src="./assets/index-rCGszjjF.js"></script>
+    <link rel="modulepreload" crossorigin href="./assets/rolldown-runtime-C0FnF6B9.js">
+    <link rel="modulepreload" crossorigin href="./assets/src-B6HAPjQM.js">
+    <link rel="modulepreload" crossorigin href="./assets/src-ydNlIT0u.js">
+    <link rel="stylesheet" crossorigin href="./assets/index-B0AGvHPb.css">
+  </head>
+  <body class="notranslate">
+    <div id="root"></div>
+  </body>
+</html>

@@ -1,0 +1,212 @@
+{
+  "tab": "Team DPS / Rotation",
+  "title": "Team DPS from a rotation",
+  "engine": "Simulation engine (frames, cooldowns, energy, ICD, automatic hits, every buff with its duration/stacks/refresh): TC-validated",
+  "noMembers": "Add characters to the team first.",
+  "settings": {
+    "iterations": "Iterations",
+    "seed": "Sample seed",
+    "human": "Human delays (gcsim frame_defaults=human)",
+    "enemyEnergy": "Enemy particles (energy every interval=480,720 amount=1)",
+    "advanced": "Advanced",
+    "rotations": "Rotation repeats",
+    "length": "Rotation length (from gcsim frames)",
+    "lengthValue": "{{one}}s each · {{total}}s total",
+    "capped": "— stopped (see warning)"
+  },
+  "add": {
+    "title": "Add actions",
+    "hint": "Tap a button to add it. The time each action takes comes from gcsim's frame data (TC), swaps and cooldown waits are added automatically.",
+    "unsupported": "not implemented in gcsim",
+    "frames": "Notes & frame-data sources (TC)",
+    "wait": "Add wait",
+    "cyclic": "Cyclic hits",
+    "waitSeconds": "Seconds",
+    "framesHint": "Every action's frames are gcsim's, counted by the TC sources below.",
+    "n1": "N1 +",
+    "more": "More actions (plunge, dash, jump, walk)",
+    "less": "Fewer actions",
+    "plungeTip": "In gcsim a plunge only works while airborne: after Xianyun's skill/burst, or the character's own setup (e.g. Xiao: jump first; Venti, Alhaitham, Chiori: hold E first; Wanderer, Chasca, Ifa: when their skill ends). Otherwise gcsim refuses it."
+  },
+  "action": {
+    "attack": "Normal attack",
+    "charge": "Charged",
+    "aim": "Aim",
+    "skill": "E",
+    "burst": "Q",
+    "high_plunge": "High plunge",
+    "low_plunge": "Low plunge",
+    "dash": "Dash",
+    "jump": "Jump",
+    "walk": "Walk",
+    "wait": "Wait"
+  },
+  "steps": {
+    "title": "Rotation ({{count}} actions)",
+    "clear": "Clear all",
+    "confirmClear": "Confirm clear?",
+    "hint": "Actions run in order; repeat = gcsim's :N (e.g. 4 normal attacks).",
+    "char": "Character",
+    "action": "Action",
+    "params": "Params (gcsim)",
+    "repeat": "Repeat",
+    "duplicate": "Duplicate",
+    "delete": "Delete",
+    "default": "default",
+    "emptyDefault": "Leave a field empty to use gcsim's default. Descriptions below are gcsim's own.",
+    "noDesc": "(no description in gcsim)",
+    "seconds": "Seconds",
+    "cyclic": "Cyclic hits",
+    "final": "+ final hit",
+    "holdSeconds": "Hold (s)",
+    "more": "Details",
+    "cyclicTip": "gcsim: each cyclic hit is one `charge`, the final hit is added after them (`charge[final=1]`). Maximum 9: gcsim ends the spin by itself after that (Mavuika: 6.25s charge limit or when Nightsoul runs out, one hit every 0.7s; Noelle: 5s limit, one hit every ~0.48s)."
+  },
+  "config": {
+    "title": "Generated gcsim config (from the GO team)",
+    "copy": "Copy"
+  },
+  "run": {
+    "button": "Run {{n}} iterations",
+    "stale": "results are from an older rotation",
+    "sampling": "simulating sample…",
+    "empty": "Add actions to the rotation to simulate it.",
+    "runToSee": "Press Run to see the averaged results (DPS, energy, waiting times). The other tabs already show one simulated run.",
+    "stateError": "gcsim refused an action in the state it was used in (a game rule, e.g. plunges need to be airborne, some actions only work during/after a skill). Change the order or remove that action.",
+    "capped": "The run stopped at the {{s}}s safety limit: an action never became ready (e.g. a burst without enough energy). Add actions that generate energy, turn on enemy particles, or remove that action.",
+    "stuck": "Some runs never finished: they stopped at the {{s}}s safety limit (average run {{mean}}s), so this DPS is NOT reliable. An action never became ready in those runs – usually a burst without enough energy (particles are random in gcsim). Fix: add energy (more ER, more particle-generating actions) or turn on enemy particles in Advanced.",
+    "waitedEnergy": "{{name}} waited on average {{s}}s for energy"
+  },
+  "stats": {
+    "title": "Average over {{n}} iterations",
+    "dps": "Team DPS",
+    "duration": "Simulated time",
+    "char": "Character",
+    "fieldTime": "Field time",
+    "endEnergy": "Energy at end",
+    "waitEnergy": "Waited for energy",
+    "waitSkill": "Waited for E CD",
+    "waitBurst": "Waited for Q CD",
+    "waitSwap": "Waited for swap CD",
+    "sources": "DPS by ability",
+    "energySources": "Energy by source",
+    "warn": {
+      "insufficient_energy": "Some bursts waited for energy",
+      "insufficient_stamina": "Not enough stamina",
+      "swap_cd": "Swaps waited for the swap cooldown",
+      "skill_cd": "Skills waited for their cooldown",
+      "burst_cd": "Bursts waited for their cooldown",
+      "dash_cd": "Dashes waited for their cooldown",
+      "target_overlap": "Targets overlap"
+    },
+    "iterations": "Iterations"
+  },
+  "sample": {
+    "title": "Sample iteration (seed {{seed}})",
+    "hint": "One fully-logged gcsim run: every action with its frames, every hit, every buff start/refresh/expiry and every energy change. Crits are rolled, so damage differs from the average above.",
+    "loops": "{{n}} full rotations, average length {{len}}s",
+    "whole": "Whole simulation",
+    "loopN": "Rotation {{n}} — {{from}}s ({{len}}s)",
+    "newSeed": "New seed",
+    "partial": "partial",
+    "hover": "Hover an action, hit or buff for details",
+    "col": {
+      "loop": "Rotation",
+      "start": "Start",
+      "length": "Length",
+      "damage": "Damage",
+      "dps": "DPS",
+      "burstEnergy": "{{name}} Q energy"
+    },
+    "tab": {
+      "timeline": "Timeline",
+      "energy": "Energy",
+      "buffs": "Buffs",
+      "actions": "Actions & frames",
+      "hits": "Hits",
+      "aura": "Aura & gauge"
+    },
+    "act": {
+      "start": "Start",
+      "char": "Character",
+      "action": "Action",
+      "frames": "Duration (to next action)",
+      "end": "End",
+      "waited": "waited (not ready)"
+    },
+    "hit": {
+      "time": "Time",
+      "char": "Character",
+      "abil": "Ability",
+      "ele": "Element",
+      "reaction": "Reaction",
+      "crit": "Crit",
+      "dmg": "Damage"
+    },
+    "buff": {
+      "owner": "On",
+      "key": "Buff (gcsim key)",
+      "count": "Applications",
+      "refreshed": "Refreshes/stacks",
+      "uptime": "Uptime",
+      "global": "Team/enemy"
+    },
+    "aura": {
+      "hint": "Every element application on the enemy from gcsim's log: the gauge applied (25 durability = 1U, after ICD), the enemy's aura before and after (reaction consumption, refresh, coexistence such as Electro-Charged), decaying linearly between hits. gcsim's gauge model: aura = 0.8 × applied, duration 6×dur+420 frames (2.5U+7s); reactions consume e.g. reverse vaporize/melt ×0.5, forward ×2, overload/superconduct ×1, swirl ×0.5.",
+      "time": "Time",
+      "char": "Character",
+      "abil": "Ability",
+      "applied": "Applied",
+      "before": "Aura before",
+      "after": "Aura after",
+      "reaction": "Reaction (aura consumed)"
+    },
+    "seedNote": "one logged run, seed {{seed}}"
+  },
+  "tabs": {
+    "overview": "Summary",
+    "rotations": "Rotations",
+    "timeline": "Timeline",
+    "energy": "Energy",
+    "buffs": "Buffs",
+    "aura": "Aura",
+    "actions": "Actions",
+    "hits": "Hits"
+  },
+  "ending": {
+    "final": "Ends with the final hit",
+    "dash": "Dash cancel",
+    "jump": "Jump cancel",
+    "none": "Next action cancels"
+  },
+  "endingTip": {
+    "mavuika": "gcsim (Mavuika charge.go): Dash, Jump, E, Q or a swap right after the cyclic hits cancel the final hit; a normal attack or walk lets the final hit play. There is always at least 1 cyclic hit: a new charge spins for at least 50 frames before the final can happen, and that spin hits the enemy.",
+    "noelle": "gcsim (Noelle charge.go): Dash, Jump or a swap cancel the finisher; E and Q do not (the finisher still plays before them).",
+    "neuvillette": "gcsim: with fewer ticks than the maximum, the next action must be Burst, Skill, Dash or Jump. 'Next action cancels' = put E or Q right after this step.",
+    "sigewinne": "gcsim: with fewer ticks than the maximum, the next action must be Dash or Jump.",
+    "arlecchino": "gcsim: with early cancel, the next action must be Dash or Jump."
+  },
+  "enemy": {
+    "label": "Enemy",
+    "normal": "Normal enemy",
+    "boss": "Boss (can't be frozen)",
+    "two": "Two enemies",
+    "bossTip": "gcsim freeze_resist=1: Freeze can't happen (as on bosses); everything else is the same enemy.",
+    "twoTip": "A second enemy 4.4m beside the first: swirl, bloom and other AoE also hit it, single-target attacks don't. DPS counts the main enemy only (gcsim target 1)."
+  },
+  "hurt": {
+    "title": "Damage to characters",
+    "on": "The enemy hits the active character (gcsim hurt)",
+    "everyMin": "Every (min s)",
+    "everyMax": "Every (max s)",
+    "amountMin": "Damage (min)",
+    "amountMax": "Damage (max)",
+    "element": "Element",
+    "tip": "Flat damage to the active character at a random time between min and max seconds (gcsim: hurt every interval=… amount=…). Matters for HP-based effects (Furina's Fanfare, Hu Tao, healing/shields). Defaults = gcsim's documented example."
+  },
+  "member": {
+    "title": "Weapon stacks & character settings",
+    "none": "No settings for this team in gcsim.",
+    "tip": "gcsim +params for characters, weapons and sets (descriptions are gcsim's). Empty = gcsim's default."
+  }
+}
