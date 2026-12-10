@@ -81,10 +81,14 @@ import {
   endingsFor,
   paramsOf,
 } from './gcsim/presets'
+import itemParams from './gcsim/gcsimItemParams.json'
 import { type ParsedSample, parseSample } from './gcsim/sample'
 import {
+  type EnemyPreset,
   type Ending,
   type GcAction,
+  type HurtSettings,
+  type MemberParams,
   MAX_ROTATIONS,
   migrateRotation,
   type RotationDoc,
@@ -168,6 +172,7 @@ function useBuildVersion(teamId: string) {
 
 /** subset of gcsim's SimulationStatistics we display */
 interface Stat {
+  max?: number
   mean?: number
   sd?: number
 }
@@ -182,6 +187,24 @@ interface GcStats {
   end_stats?: { ending_energy?: Stat }[]
   failed_actions?: Record<string, Stat>[]
   warnings?: Record<string, boolean>
+  target_dps?: Record<string, Stat>
+  dps_by_target?: { targets?: Record<string, Stat> }[]
+}
+
+/**
+ * Two-enemy preset: DPS is counted on the main enemy only (gcsim target 1,
+ * the one closest to the player); the second enemy is only there so swirl,
+ * bloom and other AoE behave as with two enemies.
+ */
+const MAIN_TARGET = '1'
+function mainTargetOnly(s: GcStats): GcStats {
+  return {
+    ...s,
+    dps: s.target_dps?.[MAIN_TARGET] ?? s.dps,
+    character_dps: s.dps_by_target?.map(
+      (x) => x.targets?.[MAIN_TARGET] ?? { mean: 0, sd: 0 }
+    ),
+  }
 }
 
 const ACTION_ORDER: GcAction[] = [
@@ -297,12 +320,13 @@ export default function TeamRotation({ teamId }: { teamId: string }) {
     setProgress(0)
     setRunErr('')
     gcsimRun(config, doc.iterations, setProgress)
-      .then((raw) =>
+      .then((raw) => {
+        const st = (JSON.parse(raw) as { statistics: GcStats }).statistics
         setStats({
           cfg: config,
-          s: (JSON.parse(raw) as { statistics: GcStats }).statistics,
+          s: doc.enemy === 'two' ? mainTargetOnly(st) : st,
         })
-      )
+      })
       .catch((e: Error) => setRunErr(e.message))
       .finally(() => setProgress(undefined))
   }
@@ -392,6 +416,25 @@ export default function TeamRotation({ teamId }: { teamId: string }) {
             )}
             {sampling && <Chip size="small" label={t('run.sampling')} />}
           </Box>
+          {stats &&
+            (stats.s.duration?.max ?? 0) >=
+              capSeconds(doc.rotations) - 0.05 && (
+              <Alert severity="error">
+                {t('run.stuck', {
+                  s: capSeconds(doc.rotations),
+                  mean: fmt(stats.s.duration?.mean ?? 0, 1),
+                })}
+                {(stats.s.failed_actions ?? []).map((f, i) => {
+                  const w = f['insufficient_energy']?.mean ?? 0
+                  const m = gcTeam.members[i]
+                  return w > 0.05 && m ? (
+                    <Box key={m.teamCharId} sx={{ mt: 0.5 }}>
+                      {t('run.waitedEnergy', { name: m.key, s: fmt(w, 1) })}
+                    </Box>
+                  ) : null
+                })}
+              </Alert>
+            )}
           {progress !== undefined && (
             <LinearProgress variant="determinate" value={progress * 100} />
           )}
@@ -426,7 +469,14 @@ export default function TeamRotation({ teamId }: { teamId: string }) {
       {(stats || sample) && (
         <ResultsCard
           stats={stats?.s}
-          sample={sample}
+          sample={
+            sample && doc.enemy === 'two'
+              ? {
+                  ...sample,
+                  hits: sample.hits.filter((h) => h.target === MAIN_TARGET),
+                }
+              : sample
+          }
           team={gcTeam}
           doc={doc}
           update={update}
@@ -453,6 +503,8 @@ function HeaderCard({
 }) {
   const { t } = useTranslation(NS)
   const [advanced, setAdvanced] = useState(false)
+  const [memberOpen, setMemberOpen] = useState(false)
+  const [hurtOpen, setHurtOpen] = useState(false)
   return (
     <CardThemed bgt="light">
       <CardContent
@@ -503,6 +555,20 @@ function HeaderCard({
               update({ rotations: Math.max(1, Math.round(v ?? 1)) })
             }
           />
+          <TextField
+            select
+            size="small"
+            label={t('enemy.label')}
+            value={doc.enemy}
+            onChange={(e) => update({ enemy: e.target.value as EnemyPreset })}
+            sx={{ minWidth: 170 }}
+          >
+            {(['normal', 'boss', 'two'] as const).map((k) => (
+              <MenuItem key={k} value={k}>
+                {t(`enemy.${k}`)}
+              </MenuItem>
+            ))}
+          </TextField>
           {endFrame !== undefined && (
             <Box>
               <Typography
@@ -530,6 +596,34 @@ function HeaderCard({
             {t('settings.advanced')}
           </Button>
         </Box>
+        {doc.enemy !== 'normal' && (
+          <Typography variant="caption" sx={{ opacity: 0.75, mt: -0.5 }}>
+            {t(`enemy.${doc.enemy}Tip`)}
+          </Typography>
+        )}
+        <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
+          <Button
+            size="small"
+            variant={memberOpen ? 'contained' : 'outlined'}
+            onClick={() => setMemberOpen(!memberOpen)}
+          >
+            {t('member.title')}
+          </Button>
+          <Button
+            size="small"
+            variant={doc.hurt ? 'contained' : 'outlined'}
+            onClick={() => setHurtOpen(!hurtOpen)}
+          >
+            {t('hurt.title')}
+            {doc.hurt ? ' ✓' : ''}
+          </Button>
+        </Box>
+        <Collapse in={hurtOpen} unmountOnExit>
+          <HurtEditor doc={doc} update={update} />
+        </Collapse>
+        <Collapse in={memberOpen} unmountOnExit>
+          <MemberSettings doc={doc} team={team} update={update} />
+        </Collapse>
         <Collapse in={advanced} unmountOnExit>
           <Box
             sx={{ display: 'flex', flexDirection: 'column', gap: 1.5, pt: 0.5 }}
@@ -625,6 +719,238 @@ function HeaderCard({
 }
 
 // ---------------------------------------------------------------------------
+
+const ITEM_PARAMS = itemParams as unknown as {
+  weapons: Record<string, Record<string, string>>
+  sets: Record<string, Record<string, string>>
+}
+const HURT_ELEMENTS = [
+  'physical',
+  'pyro',
+  'hydro',
+  'electro',
+  'cryo',
+  'anemo',
+  'geo',
+  'dendro',
+]
+
+/** gcsim `hurt every`: the enemy hits the active character */
+function HurtEditor({
+  doc,
+  update,
+}: {
+  doc: RotationDoc
+  update: (p: Partial<RotationDoc>) => void
+}) {
+  const { t } = useTranslation(NS)
+  const h = doc.hurt
+  const set = (p: Partial<HurtSettings>) =>
+    update({
+      hurt: {
+        // gcsim's documented example: hurt every interval=480,720 amount=1,300
+        everyMin: 8,
+        everyMax: 12,
+        amountMin: 1,
+        amountMax: 300,
+        element: 'physical',
+        ...h,
+        ...p,
+      },
+    })
+  return (
+    <Box
+      sx={{
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 1,
+        p: 1,
+        borderRadius: 2,
+        bgcolor: 'rgba(255,255,255,0.03)',
+      }}
+    >
+      <FormControlLabel
+        control={
+          <Switch
+            checked={!!h}
+            onChange={(e) =>
+              e.target.checked ? set({}) : update({ hurt: undefined })
+            }
+          />
+        }
+        label={t('hurt.on')}
+      />
+      {h && (
+        <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
+          <NumField
+            label={t('hurt.everyMin')}
+            value={h.everyMin}
+            min={0}
+            step={0.5}
+            width={120}
+            onChange={(v) => set({ everyMin: v ?? 0 })}
+          />
+          <NumField
+            label={t('hurt.everyMax')}
+            value={h.everyMax}
+            min={0}
+            step={0.5}
+            width={120}
+            onChange={(v) => set({ everyMax: v ?? 0 })}
+          />
+          <NumField
+            label={t('hurt.amountMin')}
+            value={h.amountMin}
+            min={0}
+            step={100}
+            width={130}
+            onChange={(v) => set({ amountMin: v ?? 0 })}
+          />
+          <NumField
+            label={t('hurt.amountMax')}
+            value={h.amountMax}
+            min={0}
+            step={100}
+            width={130}
+            onChange={(v) => set({ amountMax: v ?? 0 })}
+          />
+          <TextField
+            select
+            size="small"
+            label={t('hurt.element')}
+            value={h.element}
+            onChange={(e) => set({ element: e.target.value })}
+            sx={{ minWidth: 120 }}
+          >
+            {HURT_ELEMENTS.map((e) => (
+              <MenuItem key={e} value={e}>
+                {e}
+              </MenuItem>
+            ))}
+          </TextField>
+        </Box>
+      )}
+      <Typography variant="caption" sx={{ opacity: 0.75 }}>
+        {t('hurt.tip')}
+      </Typography>
+    </Box>
+  )
+}
+
+/** gcsim `+params` of each member's character line, weapon and artifact sets */
+function MemberSettings({
+  doc,
+  team,
+  update,
+}: {
+  doc: RotationDoc
+  team: GcTeam
+  update: (p: Partial<RotationDoc>) => void
+}) {
+  const { t } = useTranslation(NS)
+  const { gender } = useDBMeta()
+  const setParam = (
+    tc: string,
+    where: 'char' | 'weapon' | string,
+    key: string,
+    v: number | undefined
+  ) => {
+    const cur: MemberParams = { ...(doc.extra?.[tc] ?? {}) }
+    const apply = (o: Record<string, number> | undefined) => {
+      const { [key]: _, ...rest } = o ?? {}
+      return v === undefined ? rest : { ...rest, [key]: Math.round(v) }
+    }
+    if (where === 'char') cur.char = apply(cur.char)
+    else if (where === 'weapon') cur.weapon = apply(cur.weapon)
+    else cur.sets = { ...cur.sets, [where]: apply(cur.sets?.[where]) }
+    update({ extra: { ...doc.extra, [tc]: cur } })
+  }
+  const rows = team.members.map((m, i) => {
+    const groups: {
+      where: string
+      title: string
+      params: Record<string, string>
+      values?: Record<string, number>
+    }[] = []
+    const x = doc.extra?.[m.teamCharId]
+    const cp = m.info?.abilities['default']?.params
+    if (cp && Object.keys(cp).length)
+      groups.push({ where: 'char', title: m.key, params: cp, values: x?.char })
+    const wp = m.weapon ? ITEM_PARAMS.weapons[m.weapon] : undefined
+    if (wp && m.weapon)
+      groups.push({
+        where: 'weapon',
+        title: m.weapon,
+        params: wp,
+        values: x?.weapon,
+      })
+    for (const sk of m.sets ?? []) {
+      const sp = ITEM_PARAMS.sets[sk]
+      if (sp)
+        groups.push({ where: sk, title: sk, params: sp, values: x?.sets?.[sk] })
+    }
+    if (!groups.length) return null
+    return (
+      <Box
+        key={m.teamCharId}
+        sx={{
+          p: 1,
+          borderRadius: 2,
+          bgcolor: 'rgba(255,255,255,0.03)',
+          borderInlineStart: `3px solid ${SLOT_COLORS[i]}`,
+        }}
+      >
+        <Box sx={{ display: 'flex', alignItems: 'center', mb: 0.5 }}>
+          <CharIconSide characterKey={m.key} sideMargin />
+          <Typography variant="body2" sx={{ fontWeight: 600 }}>
+            <CharacterName characterKey={m.key} gender={gender} />
+          </Typography>
+        </Box>
+        {groups.map((g) => (
+          <Box key={g.where} sx={{ mt: 0.5 }}>
+            <Typography variant="caption" sx={{ opacity: 0.8 }}>
+              {g.title}
+            </Typography>
+            {Object.entries(g.params).map(([k, desc]) => (
+              <Box
+                key={k}
+                sx={{
+                  display: 'flex',
+                  gap: 1,
+                  alignItems: 'center',
+                  mt: 0.75,
+                  fontSize: 12,
+                }}
+              >
+                <NumField
+                  label={k}
+                  value={g.values?.[k]}
+                  placeholder={t('steps.default')}
+                  onChange={(v) => setParam(m.teamCharId, g.where, k, v)}
+                />
+                <span style={{ opacity: 0.85 }}>{desc}</span>
+              </Box>
+            ))}
+          </Box>
+        ))}
+      </Box>
+    )
+  })
+  return (
+    <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
+      {rows.some((r) => r) ? (
+        rows
+      ) : (
+        <Typography variant="body2" sx={{ opacity: 0.7 }}>
+          {t('member.none')}
+        </Typography>
+      )}
+      <Typography variant="caption" sx={{ opacity: 0.75 }}>
+        {t('member.tip')}
+      </Typography>
+    </Box>
+  )
+}
 
 /** label of a button: "E · Hold", "Charged · Cyclic hits" */
 function useButtonLabel() {

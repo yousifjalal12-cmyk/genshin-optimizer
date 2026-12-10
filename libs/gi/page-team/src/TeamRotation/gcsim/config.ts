@@ -9,7 +9,7 @@ import type { ArtCharDatabase } from '@genshin-optimizer/gi/db'
 import { getCharEle } from '@genshin-optimizer/gi/stats'
 import type { UIData } from '@genshin-optimizer/gi/uidata'
 import { input } from '@genshin-optimizer/gi/wr'
-import type { RotationDoc, RotStep } from '../types'
+import type { MemberParams, RotationDoc, RotStep } from '../types'
 import catalog from './gcsimCatalog.json'
 import {
   CYCLIC_MAX,
@@ -48,6 +48,9 @@ export interface GcMember {
   /** gcsim character key */
   gc: string
   info?: GcCharInfo
+  /** gcsim weapon key and set keys used in the config */
+  weapon?: string
+  sets?: string[]
   problems: string[]
 }
 
@@ -145,6 +148,7 @@ export function goTeamToGcsim(
     const wk = norm(w.key)
     if (!GC_CATALOG.weapons.includes(wk))
       m.problems.push(`gcsim does not implement weapon ${w.key}`)
+    m.weapon = wk
     lines.push(
       `${gc} add weapon="${wk}" refine=${w.refinement} lvl=${w.level}/${maxLevelOf(w.level, w.ascension)};`
     )
@@ -159,6 +163,7 @@ export function goTeamToGcsim(
           m.problems.push(`gcsim does not implement set ${s}`)
           continue
         }
+        ;(m.sets ??= []).push(sk)
         lines.push(`${gc} add set="${sk}" count=${n >= 4 ? 4 : 2};`)
       }
       const stats: string[] = []
@@ -248,6 +253,63 @@ export const CAP_PER_ROTATION = 120
 export const capSeconds = (rotations: number) =>
   Math.min(MAX_SECONDS, CAP_PER_ROTATION * Math.max(1, rotations))
 
+/**
+ * Enemy presets. 'boss': freeze_resist=1 (gcsim's value for bosses that can't
+ * be frozen, see pkg/catalog/monster.dm.go). 'two': a second enemy 4.4m to the
+ * side of the first (no overlap, inside the radius-5 swirl and bloom
+ * explosions; single-target attacks don't reach it). gcsim's main target is the
+ * enemy closest to the player, i.e. the first one.
+ */
+export const SECOND_TARGET_POS = '4.4,2.4'
+function targetLines(doc: RotationDoc, base: string): string[] {
+  if (!base) return ['']
+  if (doc.enemy === 'boss') return [base.replace(/;$/, ' freeze_resist=1;')]
+  if (doc.enemy === 'two')
+    return [base, base.replace('pos=0,2.4', `pos=${SECOND_TARGET_POS}`)]
+  return [base]
+}
+
+function hurtLine(doc: RotationDoc): string {
+  const h = doc.hurt
+  if (!h) return ''
+  const a = Math.max(0, Math.round(h.everyMin * 60))
+  const b = Math.max(a + 1, Math.round(h.everyMax * 60))
+  const lo = Math.max(0, Math.round(h.amountMin))
+  const hi = Math.max(lo, Math.round(h.amountMax))
+  return `hurt every interval=${a},${b} amount=${lo},${hi} element=${h.element || 'physical'};`
+}
+
+const paramList = (p: Record<string, number> | undefined) => {
+  const e = Object.entries(p ?? {}).filter(([, v]) => Number.isFinite(v))
+  return e.length
+    ? ` +params=[${e.map(([k, v]) => `${k}=${Math.round(v)}`).join(',')}]`
+    : ''
+}
+/** adds gcsim `+params=[...]` to the char, weapon and set lines of each member */
+function withParams(
+  lines: string,
+  members: GcMember[],
+  extra: Record<string, MemberParams>
+): string {
+  let out = lines
+  for (const m of members) {
+    const x = extra[m.teamCharId]
+    if (!x) continue
+    const esc = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    const add = (re: RegExp, p: string) => {
+      if (p) out = out.replace(re, (l) => l.replace(/;$/, `${p};`))
+    }
+    add(new RegExp(`^${esc(m.gc)} char .*;$`, 'm'), paramList(x.char))
+    add(new RegExp(`^${esc(m.gc)} add weapon=.*;$`, 'm'), paramList(x.weapon))
+    for (const [set, p] of Object.entries(x.sets ?? {}))
+      add(
+        new RegExp(`^${esc(m.gc)} add set="${esc(set)}".*;$`, 'm'),
+        paramList(p)
+      )
+  }
+  return out
+}
+
 /** the marker printed at the start of every loop, used to measure rotation length */
 export const LOOP_MARK = '@rotation_start'
 
@@ -294,10 +356,11 @@ export function buildConfig(doc: RotationDoc, team: GcTeam): string {
   const n = Math.max(1, Math.round(doc.rotations || 1))
   return [
     `options ${opts.join(' ')};`,
-    team.targetLine,
+    ...targetLines(doc, team.targetLine),
     doc.enemyEnergy ? 'energy every interval=480,720 amount=1;' : '',
+    hurtLine(doc),
     '',
-    team.charLines,
+    withParams(team.charLines, team.members, doc.extra ?? {}),
     `active ${active};`,
     '',
     Array.from({ length: n }, (_, k) => `# rotation ${k + 1}\n${body}`).join(

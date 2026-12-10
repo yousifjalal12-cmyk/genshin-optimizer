@@ -60,6 +60,31 @@ export interface RotationDoc {
   enemyEnergy: boolean
   /** seed of the sample run shown in the timeline */
   seed: string
+  /** enemy preset: one enemy, one enemy that cannot be frozen, or two enemies */
+  enemy: EnemyPreset
+  /** gcsim `hurt every`: flat damage to the active character */
+  hurt?: HurtSettings
+  /** gcsim `+params` per team member: character line, weapon, artifact sets */
+  extra: Record<string, MemberParams>
+}
+
+export type EnemyPreset = 'normal' | 'boss' | 'two'
+
+export interface HurtSettings {
+  /** seconds between hits (gcsim picks a random time between min and max) */
+  everyMin: number
+  everyMax: number
+  /** flat damage per hit (random between min and max) */
+  amountMin: number
+  amountMax: number
+  element: string
+}
+
+export interface MemberParams {
+  char?: Record<string, number>
+  weapon?: Record<string, number>
+  /** by gcsim set key */
+  sets?: Record<string, Record<string, number>>
 }
 
 export const defaultRotation = (): RotationDoc => ({
@@ -70,6 +95,8 @@ export const defaultRotation = (): RotationDoc => ({
   humanDelays: false,
   enemyEnergy: false,
   seed: '1',
+  enemy: 'normal',
+  extra: {},
 })
 
 export const MAX_ROTATIONS = 30
@@ -98,6 +125,10 @@ export function migrateRotation(raw: unknown): RotationDoc {
     ...d,
     ...r,
     version: 3,
+    enemy: ['normal', 'boss', 'two'].includes(r.enemy as string)
+      ? (r.enemy as EnemyPreset)
+      : 'normal',
+    extra: r.extra && typeof r.extra === 'object' ? r.extra : {},
     rotations: Math.min(
       MAX_ROTATIONS,
       Math.max(1, Math.round(Number(r.rotations) || d.rotations))

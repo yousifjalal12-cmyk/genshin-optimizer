@@ -74,7 +74,9 @@
     "empty": "Add actions to the rotation to simulate it.",
     "runToSee": "Press Run to see the averaged results (DPS, energy, waiting times). The other tabs already show one simulated run.",
     "stateError": "gcsim refused an action in the state it was used in (a game rule, e.g. plunges need to be airborne, some actions only work during/after a skill). Change the order or remove that action.",
-    "capped": "The run stopped at the {{s}}s safety limit: an action never became ready (e.g. a burst without enough energy). Add actions that generate energy, turn on enemy particles, or remove that action."
+    "capped": "The run stopped at the {{s}}s safety limit: an action never became ready (e.g. a burst without enough energy). Add actions that generate energy, turn on enemy particles, or remove that action.",
+    "stuck": "Some runs never finished: they stopped at the {{s}}s safety limit (average run {{mean}}s), so this DPS is NOT reliable. An action never became ready in those runs – usually a burst without enough energy (particles are random in gcsim). Fix: add energy (more ER, more particle-generating actions) or turn on enemy particles in Advanced.",
+    "waitedEnergy": "{{name}} waited on average {{s}}s for energy"
   },
   "stats": {
     "title": "Average over {{n}} iterations",
@@ -184,5 +186,28 @@
     "neuvillette": "gcsim: with fewer ticks than the maximum, the next action must be Burst, Skill, Dash or Jump. 'Next action cancels' = put E or Q right after this step.",
     "sigewinne": "gcsim: with fewer ticks than the maximum, the next action must be Dash or Jump.",
     "arlecchino": "gcsim: with early cancel, the next action must be Dash or Jump."
+  },
+  "enemy": {
+    "label": "Enemy",
+    "normal": "Normal enemy",
+    "boss": "Boss (can't be frozen)",
+    "two": "Two enemies",
+    "bossTip": "gcsim freeze_resist=1: Freeze can't happen (as on bosses); everything else is the same enemy.",
+    "twoTip": "A second enemy 4.4m beside the first: swirl, bloom and other AoE also hit it, single-target attacks don't. DPS counts the main enemy only (gcsim target 1)."
+  },
+  "hurt": {
+    "title": "Damage to characters",
+    "on": "The enemy hits the active character (gcsim hurt)",
+    "everyMin": "Every (min s)",
+    "everyMax": "Every (max s)",
+    "amountMin": "Damage (min)",
+    "amountMax": "Damage (max)",
+    "element": "Element",
+    "tip": "Flat damage to the active character at a random time between min and max seconds (gcsim: hurt every interval=… amount=…). Matters for HP-based effects (Furina's Fanfare, Hu Tao, healing/shields). Defaults = gcsim's documented example."
+  },
+  "member": {
+    "title": "Weapon stacks & character settings",
+    "none": "No settings for this team in gcsim.",
+    "tip": "gcsim +params for characters, weapons and sets (descriptions are gcsim's). Empty = gcsim's default."
   }
 }

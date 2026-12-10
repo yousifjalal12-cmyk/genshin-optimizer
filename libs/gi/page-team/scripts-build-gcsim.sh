@@ -25,5 +25,14 @@ git -C "$WORK" apply "$HERE/gcsim-damage-mode-cap.patch"
 (cd "$WORK/cmd/wasm" && GOOS=js GOARCH=wasm go build -trimpath -ldflags="-s -w" -o "$HERE/assets/gcsim/main.wasm" .)
 cp "$(go env GOROOT)/lib/wasm/wasm_exec.js" "$HERE/assets/gcsim/wasm_exec.js"
 python3 "$HERE/src/TeamRotation/gcsim/generateCatalog.py" "$WORK" > "$HERE/src/TeamRotation/gcsim/gcsimCatalog.json"
+python3 - "$WORK" "$HERE/src/TeamRotation/gcsim/gcsimItemParams.json" <<'PY'
+import json, sys
+src = sys.argv[1] + '/ui/packages/docs/src/components/Params/'
+out = {'_source': 'gcsim ui/packages/docs/src/components/Params (weapon.dm.json, artifact.dm.json)'}
+for k, f in [('weapons', 'weapon.dm.json'), ('sets', 'artifact.dm.json')]:
+    d = json.load(open(src + f))
+    out[k] = {name: {p['param']: p['desc'] for p in ps} for name, ps in d.items()}
+json.dump(out, open(sys.argv[2], 'w'), indent=1, sort_keys=True)
+PY
 echo "$COMMIT" > "$HERE/GCSIM_COMMIT"
 echo "gcsim $COMMIT built"
