@@ -7,12 +7,18 @@
 
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <script>
-      // Phones: show the interface at 50% (layout as on a screen twice as wide)
+      // Phones: lay the interface out on ~550 css px (75% scale) so pages fit;
+      // touch targets are then enlarged in the theme (pointer: coarse)
       ;(function () {
-        if (Math.min(screen.width, screen.height) < 600) {
+        var w = Math.min(screen.width, screen.height)
+        if (w < 600) {
+          var scale = Math.max(0.7, Math.min(1, Math.round((w / 550) * 100) / 100))
           document
             .querySelector('meta[name="viewport"]')
-            .setAttribute('content', 'width=device-width, initial-scale=0.5')
+            .setAttribute(
+              'content',
+              'width=device-width, initial-scale=' + scale
+            )
         }
       })()
     </script>

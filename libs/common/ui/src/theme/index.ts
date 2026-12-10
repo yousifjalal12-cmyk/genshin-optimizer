@@ -167,6 +167,10 @@ const defaultTheme = createTheme({
     mode: 'dark',
   },
 })
+/** touch screens (phones/tablets) */
+const TOUCH = '@media (pointer: coarse)'
+const PHONE = defaultTheme.breakpoints.down('sm')
+
 export const theme = createTheme({
   palette: {
     mode: 'dark',
@@ -333,8 +337,77 @@ export const theme = createTheme({
     button: {
       textTransform: 'none',
     },
+    // phones: big headings a step smaller, small text a step larger
+    h3: { [PHONE]: { fontSize: '1.9rem' } },
+    h4: { [PHONE]: { fontSize: '1.6rem' } },
+    h5: { [PHONE]: { fontSize: '1.3rem' } },
+    h6: { [PHONE]: { fontSize: '1.1rem' } },
+    caption: { [TOUCH]: { fontSize: '0.8rem' } },
   },
   components: {
+    // Touch screens: small controls get a comfortable size; large ones stay as they are
+    MuiButton: {
+      defaultProps: {
+        variant: 'contained',
+      },
+      styleOverrides: {
+        sizeSmall: {
+          [TOUCH]: { minHeight: 34, fontSize: '0.85rem', padding: '4px 12px' },
+        },
+        sizeMedium: { [TOUCH]: { minHeight: 40 } },
+        sizeLarge: { [TOUCH]: { minHeight: 44, fontSize: '1rem' } },
+      },
+    },
+    MuiIconButton: {
+      styleOverrides: {
+        sizeSmall: { [TOUCH]: { padding: 8, fontSize: '1.25rem' } },
+      },
+    },
+    MuiChip: {
+      styleOverrides: {
+        sizeSmall: {
+          [TOUCH]: {
+            height: 30,
+            fontSize: '0.85rem',
+            borderRadius: 15,
+            '& .MuiChip-label': { paddingLeft: 10, paddingRight: 10 },
+          },
+        },
+      },
+    },
+    MuiTab: {
+      styleOverrides: {
+        root: { [TOUCH]: { minHeight: 48 } },
+      },
+    },
+    MuiToggleButton: {
+      styleOverrides: {
+        sizeSmall: { [TOUCH]: { minHeight: 34, minWidth: 34 } },
+      },
+    },
+    MuiInputBase: {
+      styleOverrides: {
+        // 16px keeps mobile browsers from zooming into fields
+        input: { [TOUCH]: { fontSize: 16 } },
+        root: {
+          [TOUCH]: {
+            '&.MuiInputBase-sizeSmall input': {
+              paddingTop: 8,
+              paddingBottom: 8,
+            },
+          },
+        },
+      },
+    },
+    MuiMenuItem: {
+      styleOverrides: { root: { [TOUCH]: { minHeight: 44 } } },
+    },
+    MuiCheckbox: {
+      styleOverrides: { sizeSmall: { [TOUCH]: { padding: 8 } } },
+    },
+    MuiSwitch: {
+      styleOverrides: { root: { [TOUCH]: { margin: '2px 0' } } },
+    },
     MuiAppBar: {
       defaultProps: {
         enableColorOnDark: true,
@@ -343,11 +416,6 @@ export const theme = createTheme({
     MuiPaper: {
       defaultProps: {
         elevation: 0,
-      },
-    },
-    MuiButton: {
-      defaultProps: {
-        variant: 'contained',
       },
     },
     MuiButtonGroup: {

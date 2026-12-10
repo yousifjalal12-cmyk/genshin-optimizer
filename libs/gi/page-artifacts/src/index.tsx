@@ -36,7 +36,7 @@ import ArtifactFilter, { ArtifactRedButtons } from './ArtifactFilter'
 import DupModal from './DupModal'
 import ArtifactInfoDisplay from './InfoDisplay'
 
-const columns = { xs: 1, sm: 2, md: 3, lg: 3, xl: 4 }
+const columns = { xs: 2, sm: 2, md: 3, lg: 3, xl: 4 }
 const numToShowMap = { xs: 5, sm: 6, md: 12, lg: 12, xl: 12 }
 
 export default function PageArtifact() {

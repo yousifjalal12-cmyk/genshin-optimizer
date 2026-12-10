@@ -233,7 +233,15 @@ function CoverArea({
   } = useContext(CharacterContext)
 
   return (
-    <Box sx={{ display: 'flex', position: 'relative' }}>
+    <Box
+      sx={{
+        display: 'flex',
+        position: 'relative',
+        // phones: the splash art doesn't need to fill the whole screen
+        maxWidth: { xs: 300, sm: 'none' },
+        mx: 'auto',
+      }}
+    >
       <Box sx={{ position: 'absolute', width: '100%', height: '100%' }}>
         <Typography
           variant="h6"

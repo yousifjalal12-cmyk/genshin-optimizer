@@ -45,7 +45,7 @@ import ReactGA from 'react-ga4'
 import { useTranslation } from 'react-i18next'
 import WeaponFilter, { WeaponRedButtons } from './WeaponFilter'
 
-const columns = { xs: 1, sm: 2, md: 3, lg: 3, xl: 4 }
+const columns = { xs: 2, sm: 2, md: 3, lg: 3, xl: 4 }
 const numToShowMap = { xs: 10, sm: 12, md: 24, lg: 24, xl: 24 }
 
 const sortKeys = Object.keys(weaponSortMap)
