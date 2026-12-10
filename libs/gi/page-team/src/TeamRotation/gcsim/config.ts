@@ -175,14 +175,22 @@ export function goTeamToGcsim(
 
   const eo = team.enemyOverride
   const lvl = eo.enemyLevel ?? 100
-  const resists = Object.entries(eo)
-    .filter(([k]) => k.endsWith('_enemyRes_'))
-    .map(([, v]) => v as number)
-  const counts = new Map<number, number>()
-  for (const r of resists) counts.set(r, (counts.get(r) ?? 0) + 1)
-  const res = [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? 10
-  if (counts.size > 1)
-    problems.push(`gcsim takes one RES for all elements: using ${res}%`)
+  // gcsim takes a RES per element on the target line (pyro=0.1 ...); elements
+  // left out would be 0%, so all eight are written from GO's enemy settings
+  const ELES = [
+    'pyro',
+    'hydro',
+    'electro',
+    'cryo',
+    'anemo',
+    'geo',
+    'dendro',
+    'physical',
+  ]
+  const resLine = ELES.map(
+    (e) =>
+      `${e}=${fmtNum(((eo as Record<string, number | undefined>)[`${e}_enemyRes_`] ?? 10) / 100)}`
+  ).join(' ')
   if ((eo.enemyDefRed_ ?? 0) || (eo.enemyDefIgn_ ?? 0))
     problems.push(
       'enemy DEF reduction/ignore from GO settings is not passed to gcsim'
@@ -193,7 +201,7 @@ export function goTeamToGcsim(
     charLines: lines.join('\n'),
     // hp makes gcsim end the run when the action list is finished (damage mode);
     // it is large enough that the enemy never dies.
-    targetLine: `target lvl=${lvl} resist=${fmtNum(res / 100)} radius=2 pos=0,2.4 hp=${TARGET_HP};`,
+    targetLine: `target lvl=${lvl} ${resLine} radius=2 pos=0,2.4 hp=${TARGET_HP};`,
     problems,
   }
 }
