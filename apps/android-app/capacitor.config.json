@@ -4,5 +4,11 @@
   "webDir": "../../dist/apps/frontend",
   "android": {
     "backgroundColor": "#0C1020"
+  },
+  "plugins": {
+    "SystemBars": {
+      "insetsHandling": "native",
+      "initialViewportFitValueHint": "auto"
+    }
   }
 }

@@ -32,28 +32,36 @@ export default defineConfig(() => ({
     viteStaticCopy({
       targets: [
         {
-          src: normalizePath(
-            resolve('../../libs/common/localization/assets/locales')
-          ),
-          dest: 'assets',
+          // only the shipped languages (see languageCodeList)
+          src:
+            normalizePath(
+              resolve('../../libs/common/localization/assets/locales')
+            ) + '/{en,ar}',
+          dest: 'assets/locales',
         },
         {
-          src: normalizePath(
-            resolve('../../libs/gi/localization/assets/locales')
-          ),
-          dest: 'assets',
+          // only the shipped languages (see languageCodeList)
+          src:
+            normalizePath(
+              resolve('../../libs/gi/localization/assets/locales')
+            ) + '/{en,ar}',
+          dest: 'assets/locales',
         },
         {
-          src: normalizePath(
-            resolve('../../libs/gi/dm-localization/assets/locales')
-          ),
-          dest: 'assets',
+          // only the shipped languages (see languageCodeList)
+          src:
+            normalizePath(
+              resolve('../../libs/gi/dm-localization/assets/locales')
+            ) + '/{en,ar}',
+          dest: 'assets/locales',
         },
         {
-          src: normalizePath(
-            resolve('../../libs/gi/silly-wisher-names/assets/locales')
-          ),
-          dest: 'assets',
+          // only the shipped languages (see languageCodeList)
+          src:
+            normalizePath(
+              resolve('../../libs/gi/silly-wisher-names/assets/locales')
+            ) + '/{en,ar}',
+          dest: 'assets/locales',
         },
         {
           src: normalizePath(resolve('../../apps/frontend/assets/*')),

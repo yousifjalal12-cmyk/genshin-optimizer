@@ -59,6 +59,13 @@ jobs:
         env:
           NX_DAEMON: false
           NX_URL_GITHUB_GO_CURRENT_VERSION: 'https://github.com/${{ github.repository }}/commit/${{ github.sha }}'
+      - name: Compress images (pngquant, same file names)
+        run: |
+          sudo apt-get install -y pngquant >/dev/null
+          before=$(du -sm dist/apps/frontend | cut -f1)
+          find dist/apps/frontend -name '*.png' -print0 \
+            | xargs -0 -P4 -n 50 pngquant --quality=70-90 --skip-if-larger --strip --force --ext .png || true
+          echo "site size: ${before} MB -> $(du -sm dist/apps/frontend | cut -f1) MB"
       - name: Publish web app (PWA) to the gh-pages branch
         if: ${{ github.event_name == 'push' || inputs.pages }}
         run: |

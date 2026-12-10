@@ -4,24 +4,8 @@ import Backend from 'i18next-http-backend'
 import { initReactI18next } from 'react-i18next'
 
 // Probably a way to auto-populate this.
-export const languageCodeList = [
-  'ar',
-  'chs',
-  'cht',
-  'de',
-  'en',
-  'es',
-  'fr',
-  'id',
-  'it',
-  'ja',
-  'ko',
-  'pt',
-  'ru',
-  'th',
-  'tr',
-  'vi',
-]
+// Only the languages shipped in this build (the others added ~56 MB of translations)
+export const languageCodeList = ['en', 'ar']
 
 /**
  * @see: https://www.i18next.com/translation-function/essentials
@@ -43,6 +27,8 @@ i18n
     // Use English strings by default, if the current language does not include
     // the specified string.
     fallbackLng: 'en',
+    supportedLngs: languageCodeList,
+    nonExplicitSupportedLngs: true,
     // fallbackLng: 'dev', // Switch to this to force the fallback value on missing strings.
 
     // List all translation namespaces.

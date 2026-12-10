@@ -4,7 +4,7 @@
  * - everything else from this origin (hashed bundles, images, locales, the gcsim
  *   engine): served from cache, refreshed in the background (stale-while-revalidate)
  */
-const CACHE = 'go-app-v1'
+const CACHE = 'go-app-v2'
 
 self.addEventListener('install', () => self.skipWaiting())
 

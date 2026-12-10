@@ -9,13 +9,14 @@
     "seed": "Sample seed",
     "loop": "Repeat the rotation (while 1)",
     "human": "Human delays (gcsim frame_defaults=human)",
-    "enemyEnergy": "Enemy particles (energy every interval=480,720 amount=1)"
+    "enemyEnergy": "Enemy particles (energy every interval=480,720 amount=1)",
+    "advanced": "Advanced"
   },
   "add": {
     "title": "Add actions",
     "hint": "Only actions gcsim implements for each character are shown; tooltips are gcsim's own notes. Swaps are automatic (gcsim applies the swap cooldown), and an action that isn't ready (cooldown/energy) makes gcsim wait — that downtime is counted in the rotation length.",
     "unsupported": "not implemented in gcsim",
-    "frames": "Frame data (TC)",
+    "frames": "Notes & frame-data sources (TC)",
     "waitFrames": "Frames (60 = 1s)",
     "wait": "Add wait"
   },
@@ -57,7 +58,8 @@
     "button": "Run {{n}} iterations",
     "stale": "results are from an older rotation",
     "sampling": "simulating sample…",
-    "empty": "Add actions to the rotation to simulate it."
+    "empty": "Add actions to the rotation to simulate it.",
+    "runToSee": "Press Run to see the averaged results (DPS, energy, waiting times). The other tabs already show one simulated run."
   },
   "stats": {
     "title": "Average over {{n}} iterations",
@@ -80,7 +82,8 @@
       "burst_cd": "Bursts waited for their cooldown",
       "dash_cd": "Dashes waited for their cooldown",
       "target_overlap": "Targets overlap"
-    }
+    },
+    "iterations": "Iterations"
   },
   "sample": {
     "title": "Sample iteration (seed {{seed}})",
@@ -141,6 +144,17 @@
       "before": "Aura before",
       "after": "Aura after",
       "reaction": "Reaction (aura consumed)"
-    }
+    },
+    "seedNote": "one logged run, seed {{seed}}"
+  },
+  "tabs": {
+    "overview": "Summary",
+    "rotations": "Rotations",
+    "timeline": "Timeline",
+    "energy": "Energy",
+    "buffs": "Buffs",
+    "aura": "Aura",
+    "actions": "Actions",
+    "hits": "Hits"
   }
 }

@@ -5,14 +5,14 @@
     <title>Genshin Optimizer</title>
     <base href="" />
 
-    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
     <script>
       // Phones: show the interface at 50% (layout as on a screen twice as wide)
       ;(function () {
         if (Math.min(screen.width, screen.height) < 600) {
           document
             .querySelector('meta[name="viewport"]')
-            .setAttribute('content', 'width=device-width, initial-scale=0.5, viewport-fit=cover')
+            .setAttribute('content', 'width=device-width, initial-scale=0.5')
         }
       })()
     </script>
@@ -24,7 +24,7 @@
     <!-- installable app (PWA) on iOS: launch full screen from the home screen -->
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black" />
     <meta name="apple-mobile-web-app-title" content="GO" />
     <meta
       name="Description"
@@ -41,11 +41,6 @@
       content="The Ultimate Genshin Impact calculator, that allows you to min-max your characters according to how you play, using what you have."
     />
     <meta property="og:type" content="website" />
-    <script
-      async
-      src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-2443965532085844"
-      crossorigin="anonymous"
-    ></script>
   </head>
   <body class="notranslate">
     <script type="module" src="src/main.tsx"></script>
