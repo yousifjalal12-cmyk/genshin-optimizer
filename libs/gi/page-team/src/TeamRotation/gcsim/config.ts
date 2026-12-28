@@ -14,6 +14,7 @@ import catalog from './gcsimCatalog.json'
 import {
   CYCLIC_MAX,
   CYCLIC_MIN,
+  canSkipIfNotReady,
   chargeAllowedAfter,
   endingsFor,
   needsAttackBeforeCharge,
@@ -237,7 +238,10 @@ export function stepToGcsim(step: RotStep, gc: string): string {
       ending === 'final'
         ? `${spin}${spin ? ' ' : ''}${gc} charge[final=1];`
         : `${spin || `${gc} charge;`}${cancel}`
-  } else if (cancel) one = `${gc} ${step.action}${p};${cancel}`
+  } else if (step.skipIfNotReady && canSkipIfNotReady(step))
+    // checked again before every repeat; a skipped action takes its cancel with it
+    one = `if .${gc}.${step.action}.ready { ${gc} ${step.action}${p};${cancel} }`
+  else if (cancel) one = `${gc} ${step.action}${p};${cancel}`
   else {
     const rep = step.repeat > 1 ? `:${step.repeat}` : ''
     return `${gc} ${step.action}${p}${rep};`

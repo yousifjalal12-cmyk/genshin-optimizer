@@ -60,6 +60,8 @@
     "final": "+ final hit",
     "holdSeconds": "Hold (s)",
     "more": "Details",
+    "skip": "Skip if not ready",
+    "skipTip": "E/Q: turn on “Skip if not ready” to go on without it when it is on cooldown or lacks energy. Off: the rotation waits for it. Checked before swapping in, and only that action is skipped.",
     "cyclicTip": "gcsim: each cyclic hit is one `charge`, the final hit is added after them (`charge[final=1]`). Maximum 9: gcsim ends the spin by itself after that (Mavuika: 6.25s charge limit or when Nightsoul runs out, one hit every 0.7s; Noelle: 5s limit, one hit every ~0.48s)."
   },
   "config": {
@@ -73,8 +75,8 @@
     "empty": "Add actions to the rotation to simulate it.",
     "runToSee": "Press Run to see the averaged results (DPS, energy, waiting times). The other tabs already show one simulated run.",
     "stateError": "gcsim refused an action in the state it was used in (a game rule, e.g. plunges need to be airborne, some actions only work during/after a skill). Change the order or remove that action.",
-    "capped": "The run stopped at the {{s}}s safety limit: an action never became ready (e.g. a burst without enough energy). Add actions that generate energy, turn on enemy particles, or remove that action.",
-    "stuck": "Some runs never finished: they stopped at the {{s}}s safety limit (average run {{mean}}s), so this DPS is NOT reliable. An action never became ready in those runs – usually a burst without enough energy (particles are random in gcsim). Fix: add energy (more ER, more particle-generating actions) or turn on enemy particles in Advanced.",
+    "capped": "The run stopped at the {{s}}s safety limit: an action never became ready (e.g. a burst without enough energy). Add actions that generate energy, turn on enemy particles, turn on “Skip if not ready” on that E/Q, or remove that action.",
+    "stuck": "Some runs never finished: they stopped at the {{s}}s safety limit (average run {{mean}}s), so this DPS is NOT reliable. An action never became ready in those runs – usually a burst without enough energy (particles are random in gcsim). Fix: add energy (more ER, more particle-generating actions) or turn on enemy particles in Advanced, or turn on “Skip if not ready” on that Q.",
     "waitedEnergy": "{{name}} waited on average {{s}}s for energy"
   },
   "stats": {
@@ -91,7 +93,7 @@
     "sources": "DPS by ability",
     "energySources": "Energy by source",
     "warn": {
-      "insufficient_energy": "Some bursts waited for energy",
+      "insufficient_energy": "Some bursts waited for energy. Turn on “Skip if not ready” on the Q to go on without it.",
       "insufficient_stamina": "Not enough stamina",
       "swap_cd": "Swaps waited for the swap cooldown",
       "skill_cd": "Skills waited for their cooldown",

@@ -223,6 +223,14 @@ export function endingsFor(
   return undefined
 }
 
+/**
+ * May this step be skipped when it isn't ready? E and Q only: they are the
+ * actions with a cooldown or energy. Not for "Recast E" (Fischl, Mavuika):
+ * gcsim's `.char.skill.ready` has no params, so it answers for the normal E.
+ */
+export const canSkipIfNotReady = (s: Pick<RotStep, 'action' | 'params'>) =>
+  (s.action === 'skill' || s.action === 'burst') && !s.params['recast']
+
 export function buttonsFor(
   gc: string,
   info: GcCharInfo | undefined,

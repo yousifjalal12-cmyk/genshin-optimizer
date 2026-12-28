@@ -40,6 +40,11 @@ export interface RotStep {
    * none = the next action in the list ends it
    */
   ending?: Ending
+  /**
+   * E/Q only: leave this action out when it is on cooldown or lacks energy at
+   * its turn, instead of waiting for it (gcsim `if .char.burst.ready { … }`)
+   */
+  skipIfNotReady?: boolean
 }
 
 export type Ending = 'final' | 'dash' | 'jump' | 'none'

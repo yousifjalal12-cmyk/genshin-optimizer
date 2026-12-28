@@ -78,6 +78,7 @@ import {
   buttonsFor,
   CYCLIC_MAX,
   CYCLIC_MIN,
+  canSkipIfNotReady,
   endingsFor,
   paramsOf,
 } from './gcsim/presets'
@@ -1255,6 +1256,15 @@ function StepsList({
           {t('run.empty')}
         </Typography>
       )}
+      {doc.steps.some(canSkipIfNotReady) && (
+        <Typography
+          variant="caption"
+          dir="auto"
+          sx={{ opacity: 0.7, mt: -0.5 }}
+        >
+          {t('steps.skipTip')}
+        </Typography>
+      )}
       {doc.steps.map((s, i) => {
         const mi = idx.get(s.teamCharId) ?? 0
         const m = team.members[mi]
@@ -1398,6 +1408,24 @@ function StepsList({
                   }
                 />
               )
+            )}
+            {canSkipIfNotReady(s) && (
+              <FormControlLabel
+                control={
+                  <Switch
+                    size="small"
+                    checked={!!s.skipIfNotReady}
+                    onChange={(e) =>
+                      set(s.id, {
+                        skipIfNotReady: e.target.checked || undefined,
+                      })
+                    }
+                  />
+                }
+                label={t('steps.skip')}
+                slotProps={{ typography: { variant: 'body2' } }}
+                sx={{ mx: 0 }}
+              />
             )}
             <Box sx={{ ml: 'auto', display: 'flex' }}>
               <IconButton
