@@ -3,7 +3,8 @@
   "appName": "GO Rotation",
   "webDir": "../../dist/apps/frontend",
   "android": {
-    "backgroundColor": "#0C1020"
+    "backgroundColor": "#0C1020",
+    "zoomEnabled": true
   },
   "plugins": {
     "SystemBars": {
