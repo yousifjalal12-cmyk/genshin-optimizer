@@ -15,6 +15,15 @@
 import type { Ending, GcAction, RotStep } from '../types'
 import chargeRules from './chargeRules.json'
 import type { GcCharInfo } from './config'
+import {
+  BUTTON_PARAMS,
+  HOLD_LENGTH_MATTERS,
+  isPlunge,
+  NOT_IN_ENGINE,
+  OWN_PLUNGE,
+  REAL_DEFAULT,
+  SURF,
+} from './kit'
 
 export type ParamKind = 'variant' | 'count' | 'seconds' | 'advanced'
 
@@ -38,6 +47,8 @@ export interface ActionButton {
   cyclic?: boolean
   /** a normal attack is added before it (gcsim requires it for this character) */
   n1?: boolean
+  /** Mualani's ride that builds the momentum of her next bite */
+  surf?: boolean
 }
 
 const ADVANCED =
@@ -238,7 +249,22 @@ export function buttonsFor(
 ): ActionButton[] {
   const out: ActionButton[] = []
   for (const a of actions) {
+    if (NOT_IN_ENGINE.has(`${gc}:${a}`)) continue
     const ps = paramsOf(info, a)
+    // what the plain button passes on top of gcsim's defaults
+    const params = {
+      ...BUTTON_PARAMS[`${gc}:${a}`],
+      ...(isPlunge(a) && OWN_PLUNGE[gc]?.actions.includes(a)
+        ? OWN_PLUNGE[gc].params
+        : {}),
+    }
+    if (a === 'walk' && SURF[gc])
+      out.push({
+        id: 'walk:surf',
+        action: a,
+        params: { f: SURF[gc] },
+        surf: true,
+      })
     if (a === 'charge' && CYCLIC_CHARGE.has(gc)) {
       out.push({ id: `${a}:cyclic`, action: a, params: {}, cyclic: true })
       continue
@@ -256,8 +282,10 @@ export function buttonsFor(
     const seconds = ps.find((p) => p.kind === 'seconds')
     // plain button = gcsim's default; its label is the default option when one param has options
     const main = variants.find((v) => parseOptions(v.desc).length >= 2)
+    const realDefault = (v: ParamInfo) =>
+      REAL_DEFAULT[`${gc}:${a}:${v.key}`] ?? defaultOption(v.desc)
     const mainDefault = main
-      ? parseOptions(main.desc).find((o) => o.v === defaultOption(main.desc))
+      ? parseOptions(main.desc).find((o) => o.v === realDefault(main))
       : undefined
     const tapLabel = seconds
       ? parseOptions(seconds.desc).find((o) => o.v === 0)?.label
@@ -266,11 +294,11 @@ export function buttonsFor(
       id: a,
       action: a,
       option: mainDefault?.label ?? tapLabel,
-      params: {},
+      params,
     })
     for (const v of variants) {
       const opts = parseOptions(v.desc)
-      const dv = defaultOption(v.desc)
+      const dv = realDefault(v)
       for (const o of opts) {
         if (o.v === dv) continue
         const label = /^true$/i.test(o.label) ? switchLabel(v) : o.label
@@ -295,7 +323,11 @@ export function buttonsFor(
         id: `${a}:${seconds.key}:hold`,
         action: a,
         option: 'Hold',
-        params: { [seconds.key]: Math.min(seconds.max ?? 60, 60) },
+        params: {
+          [seconds.key]: HOLD_LENGTH_MATTERS.has(gc)
+            ? Math.min(seconds.max ?? 60, 60)
+            : 1,
+        },
       })
   }
   if (needsAttackBeforeCharge(gc))

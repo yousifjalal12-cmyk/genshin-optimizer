@@ -64,7 +64,7 @@ import {
   sec,
   Timeline,
 } from './Charts'
-import { gcsimRun, gcsimSample } from './gcsim/client'
+import { gcsimRun } from './gcsim/client'
 import {
   buildConfig,
   capSeconds,
@@ -75,6 +75,13 @@ import {
 } from './gcsim/config'
 import itemParams from './gcsim/gcsimItemParams.json'
 import {
+  DEFAULT_MOVEMENT,
+  HOLD_LENGTH_MATTERS,
+  isPlunge,
+  needsMovement,
+  ownPlungeButtons,
+} from './gcsim/kit'
+import {
   type ActionButton,
   buttonsFor,
   CYCLIC_MAX,
@@ -83,8 +90,11 @@ import {
   endingsFor,
   paramsOf,
 } from './gcsim/presets'
-import { type ParsedSample, parseSample } from './gcsim/sample'
+import type { ParsedSample } from './gcsim/sample'
+import { runSample } from './gcsim/sampleRun'
+import { stepNotes } from './gcsim/stepNotes'
 import OptimizerCard from './optimizer/OptimizerCard'
+import { RefusalText, type SampleNotes, StepNoteLine } from './StepNote'
 import {
   type Ending,
   type EnemyPreset,
@@ -289,20 +299,43 @@ export default function TeamRotation({ teamId }: { teamId: string }) {
 
   // one logged iteration: re-simulated automatically after edits
   const [sample, setSample] = useState<ParsedSample>()
+  const [notes, setNotes] = useState<SampleNotes>()
   const [sampleErr, setSampleErr] = useState('')
   const [sampling, setSampling] = useState(false)
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the config is all of doc and gcTeam that is simulated
   useEffect(() => {
     if (!runnable) {
       setSample(undefined)
+      setNotes(undefined)
       return
     }
     let cancelled = false
     const h = setTimeout(() => {
       setSampling(true)
-      gcsimSample(deferredConfig, doc.seed || '1')
-        .then((raw) => {
+      runSample(doc, gcTeam, () => cancelled)
+        .then(({ sample: run, refused }) => {
           if (cancelled) return
-          setSample(parseSample(raw))
+          const s =
+            doc.enemy === 'two'
+              ? {
+                  ...run,
+                  hits: run.hits.filter((h) => h.target === MAIN_TARGET),
+                }
+              : run
+          setSample(s)
+          const byStep = stepNotes(s, doc.steps)
+          setNotes({
+            notes: new Map(
+              doc.steps.flatMap((step, i) => {
+                const note = byStep[i]
+                return note ? [[step.id, note] as const] : []
+              })
+            ),
+            refused: refused && {
+              ...refused,
+              id: doc.steps[refused.index].id,
+            },
+          })
           setSampleErr('')
         })
         .catch((e: Error) => !cancelled && setSampleErr(e.message))
@@ -379,6 +412,7 @@ export default function TeamRotation({ teamId }: { teamId: string }) {
           <StepsList
             doc={doc}
             team={gcTeam}
+            notes={sampleErr ? undefined : notes}
             setSteps={(steps) => update({ steps })}
           />
         </CardContent>
@@ -466,15 +500,27 @@ export default function TeamRotation({ teamId }: { teamId: string }) {
               {t('run.empty')}
             </Typography>
           )}
-          {(runErr || sampleErr) && (
-            <Alert severity="error">
-              {runErr || sampleErr}
-              {/error encountered|cannot|can only|only plunge|need to use|should be/i.test(
-                runErr || sampleErr
-              ) && (
-                <Box sx={{ mt: 0.5, opacity: 0.85 }}>{t('run.stateError')}</Box>
-              )}
+          {notes?.refused && !sampleErr ? (
+            <Alert severity="error" dir="auto">
+              {t('run.refused', {
+                n: notes.refused.index + 1,
+                loop: notes.refused.loop + 1,
+              })}{' '}
+              <RefusalText message={notes.refused.message} />
             </Alert>
+          ) : (
+            (runErr || sampleErr) && (
+              <Alert severity="error">
+                {runErr || sampleErr}
+                {/error encountered|cannot|can only|only plunge|need to use|should be/i.test(
+                  runErr || sampleErr
+                ) && (
+                  <Box sx={{ mt: 0.5, opacity: 0.85 }}>
+                    {t('run.stateError')}
+                  </Box>
+                )}
+              </Alert>
+            )
           )}
           {sample && sample.endFrame >= capSeconds(doc.rotations) * 60 - 1 && (
             <Alert severity="warning">
@@ -492,14 +538,7 @@ export default function TeamRotation({ teamId }: { teamId: string }) {
       {(stats || sample) && (
         <ResultsCard
           stats={stats?.s}
-          sample={
-            sample && doc.enemy === 'two'
-              ? {
-                  ...sample,
-                  hits: sample.hits.filter((h) => h.target === MAIN_TARGET),
-                }
-              : sample
-          }
+          sample={sample}
           team={gcTeam}
           doc={doc}
           update={update}
@@ -981,7 +1020,26 @@ function MemberSettings({
           {t('member.none')}
         </Typography>
       )}
-      <Typography variant="caption" sx={{ opacity: 0.75 }}>
+      {needsMovement(team.members.map((m) => m.gc)) && (
+        <Box sx={{ display: 'flex', gap: 1, alignItems: 'center' }}>
+          <Box sx={{ flexShrink: 0 }}>
+            <NumField
+              label={t('member.movement')}
+              value={doc.movement}
+              placeholder={String(DEFAULT_MOVEMENT)}
+              min={0}
+              max={10}
+              step={0.5}
+              width={130}
+              onChange={(v) => update({ movement: v })}
+            />
+          </Box>
+          <Typography variant="caption" dir="auto">
+            {t('member.movementTip')}
+          </Typography>
+        </Box>
+      )}
+      <Typography variant="caption" dir="auto" sx={{ opacity: 0.75 }}>
         {t('member.tip')}
       </Typography>
     </Box>
@@ -996,7 +1054,9 @@ function useButtonLabel() {
     option?: string
     cyclic?: boolean
     n1?: boolean
+    surf?: boolean
   }) => {
+    if (b.surf) return t('add.surf')
     const base = b.cyclic
       ? `${t(`action.${b.action}`)} · ${t('add.cyclic')}`
       : b.option
@@ -1041,12 +1101,13 @@ function ActionsPanel({
   const { gender } = useDBMeta()
   const label = useButtonLabel()
   const [waitS, setWaitS] = useState(0.5)
-  // plunges need an airborne state in gcsim (Xianyun, or the character's own setup)
+  // everyone plunges in Xianyun's burst, some characters also on their own (kit.ts)
   const hasXianyun = team.members.some((m) => m.gc === 'xianyun')
   const [more, setMore] = useState(false)
-  const isExtra = (a: GcAction) =>
-    BASE_ACTIONS.includes(a) ||
-    (!hasXianyun && (a === 'high_plunge' || a === 'low_plunge'))
+  const isExtra = (gc: string, b: ActionButton) =>
+    isPlunge(b.action)
+      ? !hasXianyun && !ownPlungeButtons(gc).includes(b.action)
+      : BASE_ACTIONS.includes(b.action) && !b.surf
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
       <SectionTitle n={1}>{t('add.title')}</SectionTitle>
@@ -1079,7 +1140,7 @@ function ActionsPanel({
           <Box sx={{ display: 'flex', gap: 0.5, flexWrap: 'wrap', flex: 1 }}>
             {m.info &&
               buttonsFor(m.gc, m.info, actionsOf(m))
-                .filter((b) => more || !isExtra(b.action))
+                .filter((b) => more || !isExtra(m.gc, b))
                 .map((b) => (
                   <Chip
                     key={b.id}
@@ -1241,10 +1302,13 @@ function NumField({
 function StepsList({
   doc,
   team,
+  notes,
   setSteps,
 }: {
   doc: RotationDoc
   team: GcTeam
+  /** of the last sample run */
+  notes?: SampleNotes
   setSteps: (s: RotStep[]) => void
 }) {
   const { t } = useTranslation(NS)
@@ -1291,6 +1355,15 @@ function StepsList({
           {t('run.empty')}
         </Typography>
       )}
+      {notes && doc.steps.length > 0 && (
+        <Typography
+          variant="caption"
+          dir="auto"
+          sx={{ opacity: 0.7, mt: -0.5 }}
+        >
+          {t('note.tip')}
+        </Typography>
+      )}
       {doc.steps.some(canSkipIfNotReady) && (
         <Typography
           variant="caption"
@@ -1305,16 +1378,24 @@ function StepsList({
         const m = team.members[mi]
         const btn = buttonOfStep(m, s)
         const ps = s.action === 'wait' ? [] : paramsOf(m?.info, s.action)
-        // simple inputs: counts, and the hold time of a Hold button
+        // simple inputs: counts, and the hold time of a Hold button where it changes something
         const simple =
           s.cyclic !== undefined
             ? []
             : ps.filter(
                 (p) =>
                   p.kind === 'count' ||
-                  (p.kind === 'seconds' && s.params[p.key] !== undefined)
+                  (p.kind === 'seconds' &&
+                    s.params[p.key] !== undefined &&
+                    (s.params[p.key] > 1 ||
+                      (!!m && HOLD_LENGTH_MATTERS.has(m.gc))))
               )
-        const advanced = ps.filter((p) => !simple.includes(p))
+        // the hit on the way down
+        const collision =
+          isPlunge(s.action) && ps.some((p) => p.key === 'collision')
+        const advanced = ps.filter(
+          (p) => !simple.includes(p) && !(collision && p.key === 'collision')
+        )
         const note = m?.info?.abilities[s.action]?.note
         const ends = m && s.action !== 'wait' ? endingsFor(m.gc, s) : undefined
         return (
@@ -1444,6 +1525,22 @@ function StepsList({
                 />
               )
             )}
+            {collision && (
+              <FormControlLabel
+                control={
+                  <Switch
+                    size="small"
+                    checked={!!s.params.collision}
+                    onChange={(e) =>
+                      setParam(s, 'collision', e.target.checked ? 1 : 0)
+                    }
+                  />
+                }
+                label={t('steps.collision')}
+                slotProps={{ typography: { variant: 'body2' } }}
+                sx={{ mx: 0 }}
+              />
+            )}
             {canSkipIfNotReady(s) && (
               <FormControlLabel
                 control={
@@ -1499,6 +1596,7 @@ function StepsList({
                 <DeleteIcon fontSize="inherit" />
               </IconButton>
             </Box>
+            {notes && <StepNoteLine step={s} sample={notes} />}
             {(simple.length > 0 ||
               advanced.length > 0 ||
               s.cyclic !== undefined ||

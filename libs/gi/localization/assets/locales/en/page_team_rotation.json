@@ -27,7 +27,8 @@
     "n1": "N1 +",
     "more": "More actions (plunge, dash, jump, walk)",
     "less": "Fewer actions",
-    "plungeTip": "In gcsim a plunge only works while airborne: after Xianyun's skill/burst, or the character's own setup (e.g. Xiao: jump first; Venti, Alhaitham, Chiori: hold E first; Wanderer, Chasca, Ifa: when their skill ends). Otherwise gcsim refuses it."
+    "plungeTip": "A plunge needs the character in the air. Xianyun's burst (or a Stellar Vortex) lifts anyone; some do it on their own: Varesa after a charged attack, Xiao during his burst, Kazuha, Gaming and Xianyun after E, Venti, Alhaitham and Chiori after a held E, Wanderer, Chasca and Ifa when they land, Mavuika from her bike. The jump or landing before it is added for you; if the character is not in the air at that moment, the plunge is left out.",
+    "surf": "Surf (1.5s)"
   },
   "action": {
     "attack": "Normal attack",
@@ -63,7 +64,8 @@
     "more": "Details",
     "skip": "Skip if not ready",
     "skipTip": "E/Q: turn on “Skip if not ready” to go on without it when it is on cooldown or lacks energy. Off: the rotation waits for it. Checked before swapping in, and only that action is skipped.",
-    "cyclicTip": "gcsim: each cyclic hit is one `charge`, the final hit is added after them (`charge[final=1]`). Maximum 9: gcsim ends the spin by itself after that (Mavuika: 6.25s charge limit or when Nightsoul runs out, one hit every 0.7s; Noelle: 5s limit, one hit every ~0.48s)."
+    "cyclicTip": "gcsim: each cyclic hit is one `charge`, the final hit is added after them (`charge[final=1]`). Maximum 9: gcsim ends the spin by itself after that (Mavuika: 6.25s charge limit or when Nightsoul runs out, one hit every 0.7s; Noelle: 5s limit, one hit every ~0.48s).",
+    "collision": "Also hits while falling"
   },
   "config": {
     "title": "Generated gcsim config (from the GO team)",
@@ -78,7 +80,8 @@
     "stateError": "gcsim refused an action in the state it was used in (a game rule, e.g. plunges need to be airborne, some actions only work during/after a skill). Change the order or remove that action.",
     "capped": "The run stopped at the {{s}}s safety limit: an action never became ready (e.g. a burst without enough energy). Add actions that generate energy, turn on enemy particles, turn on “Skip if not ready” on that E/Q, or remove that action.",
     "stuck": "Some runs never finished: they stopped at the {{s}}s safety limit (average run {{mean}}s), so this DPS is NOT reliable. An action never became ready in those runs – usually a burst without enough energy (particles are random in gcsim). Fix: add energy (more ER, more particle-generating actions) or turn on enemy particles in Advanced, or turn on “Skip if not ready” on that Q.",
-    "waitedEnergy": "{{name}} waited on average {{s}}s for energy"
+    "waitedEnergy": "{{name}} waited on average {{s}}s for energy",
+    "refused": "gcsim does not allow step {{n}} (rotation {{loop}}); the simulation ends there."
   },
   "stats": {
     "title": "Average over {{n}} iterations",
@@ -210,7 +213,9 @@
   "member": {
     "title": "Weapon stacks & character settings",
     "none": "No settings for this team in gcsim.",
-    "tip": "gcsim +params for characters, weapons and sets (descriptions are gcsim's). Empty = gcsim's default."
+    "tip": "gcsim +params for characters, weapons and sets (descriptions are gcsim's). Empty = gcsim's default.",
+    "movement": "Movement (m/s)",
+    "movementTip": "Iansan's burst gains points from the distance the character on the field moves. 3 is an assumption for a normal fight; 0 = stands still."
   },
   "optimizer": {
     "title": "Optimize the whole team",
@@ -252,5 +257,37 @@
     "use": "Use",
     "close": "Close",
     "source": "Rotation from the KQM gcsim database: {{link}}"
+  },
+  "note": {
+    "tip": "Under each step: what it really did in the sample run – its hits and what they count as, damage and time per rotation. The damage of reactions (bloom, overload, swirl, ...) is not in it.",
+    "countsAs": "counts as {{kind}}:",
+    "noDamage": "no damage of its own",
+    "seconds": "{{s}}s",
+    "waits": "waits {{s}}s ({{why}})",
+    "skipped": "not ready, left out {{k}} of {{n}} times",
+    "notInAir": "not in the air, left out {{k}} of {{n}} times",
+    "refused": "Not possible here:"
+  },
+  "kind": {
+    "normal": "Normal Attack",
+    "charged": "Charged Attack",
+    "plunge": "Plunging Attack",
+    "skill": "E",
+    "burst": "Q",
+    "reaction": "Lunar/Stellar reaction",
+    "other": "no attack type"
+  },
+  "waitFor": {
+    "energy": "energy",
+    "cooldown": "cooldown",
+    "stamina": "stamina",
+    "swap": "swap cooldown"
+  },
+  "refusal": {
+    "airborne": "the character is not in the air at this moment.",
+    "needsAttack": "the charged attack has to follow a normal attack, or does not exist in this state.",
+    "points": "not enough points or stacks for it at this moment.",
+    "missing": "gcsim has not built this move yet.",
+    "state": "the move does not exist in the state the character is in (during or after E or Q). Move it to another place or remove it."
   }
 }

@@ -31,6 +31,9 @@ git -C "$WORK" apply "$HERE/gcsim-optimizer.patch"
 # GO Rotation patch: the active character picks up Crystallize shards (4pc Archaic Petra, 4pc Nighttime
 # Whispers, Verdict, Navia); gcsim itself only does that when the action list says so
 git -C "$WORK" apply "$HERE/gcsim-shards.patch"
+# GO Rotation patch, corrections of the engine (what each one is: src/TeamRotation/README.md). After
+# Nefer's patch, which touches two of the same files
+git -C "$WORK" apply "$HERE/gcsim-fixes.patch"
 (cd "$WORK/cmd/wasm" && GOOS=js GOARCH=wasm go build -trimpath -ldflags="-s -w" -o "$HERE/assets/gcsim/main.wasm" .)
 cp "$(go env GOROOT)/lib/wasm/wasm_exec.js" "$HERE/assets/gcsim/wasm_exec.js"
 python3 "$HERE/src/TeamRotation/gcsim/generateCatalog.py" "$WORK" > "$HERE/src/TeamRotation/gcsim/gcsimCatalog.json"

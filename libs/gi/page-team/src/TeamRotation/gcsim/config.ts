@@ -16,6 +16,18 @@ import { input } from '@genshin-optimizer/gi/wr'
 import type { MemberParams, RotationDoc, RotStep } from '../types'
 import catalog from './gcsimCatalog.json'
 import {
+  type Before,
+  chargeToGcsim,
+  DEFAULT_MOVEMENT,
+  impliedParams,
+  isPlunge,
+  landBeforeSwap,
+  MOVEMENT_CALL,
+  movementScript,
+  needsMovement,
+  plungeToGcsim,
+} from './kit'
+import {
   CYCLIC_MAX,
   CYCLIC_MIN,
   canSkipIfNotReady,
@@ -23,6 +35,7 @@ import {
   endingsFor,
   needsAttackBeforeCharge,
 } from './presets'
+import { LOOP_MARK, STEP_MARK } from './sample'
 
 export interface GcCharInfo {
   shortcuts: string[]
@@ -357,40 +370,89 @@ function withParams(
   return out
 }
 
-/** the marker printed at the start of every loop, used to measure rotation length */
-export const LOOP_MARK = '@rotation_start'
-
 /** the marker comment before the first loop: everything above it is gear and settings */
 export const FIRST_LOOP = '# rotation 1\n'
 
-export function buildConfig(doc: RotationDoc, team: GcTeam): string {
+/** one step of the list as gcsim text, with what the character needs around it (kit.ts) */
+function stepText(s: RotStep, gc: string, before: Before): string {
+  const n = Math.max(1, s.repeat)
+  const implied = impliedParams(gc, s.action)
+  const step = { ...s, params: { ...implied, ...s.params } }
+  const one = stepToGcsim({ ...step, repeat: 1 }, gc)
+  const each = (text: (before: Before, first: boolean) => string) =>
+    Array.from({ length: n }, (_, k) =>
+      text(k ? [{ ...s, repeat: 1, gc }] : before, k === 0)
+    ).join(' ')
+  const { action } = s
+  if (isPlunge(action)) return each((b) => plungeToGcsim(gc, action, one, b))
+  if (
+    action === 'charge' &&
+    s.cyclic === undefined &&
+    needsAttackBeforeCharge(gc)
+  )
+    // N1 + charged attack, as gcsim requires for this character
+    return each((b, first) => {
+      const [p] = b
+      const afterAttack =
+        first &&
+        p?.action === 'attack' &&
+        p.gc === gc &&
+        chargeAllowedAfter(gc, p.repeat)
+      return chargeToGcsim(gc, `${afterAttack ? '' : `${gc} attack; `}${one}`)
+    })
+  return stepToGcsim(step, gc)
+}
+
+/** the gcsim text of every step of the list */
+function stepTexts(
+  doc: RotationDoc,
+  team: GcTeam
+): { index: number; text: string }[] {
   const gcOf = new Map(team.members.map((m) => [m.teamCharId, m.gc]))
-  const infoOf = new Map(team.members.map((m) => [m.teamCharId, m.info]))
-  const steps: string[] = []
-  let prev: RotStep | undefined
-  for (const s of doc.steps) {
+  const rows = doc.steps.flatMap((s, index) => {
     const gc = gcOf.get(s.teamCharId)
-    if (!gc) continue
-    if (
-      s.action === 'charge' &&
-      s.cyclic === undefined &&
-      needsAttackBeforeCharge(gc)
-    ) {
-      // N1 + charged attack, as gcsim requires for this character
-      const one = { ...s, repeat: 1 }
-      for (let k = 0; k < Math.max(1, s.repeat); k++) {
-        const afterAttack =
-          k === 0 &&
-          prev?.action === 'attack' &&
-          prev.teamCharId === s.teamCharId &&
-          chargeAllowedAfter(gc, prev.repeat)
-        steps.push(
-          `${afterAttack ? '' : `${gc} attack; `}${stepToGcsim(one, gc)}`
-        )
-      }
-    } else steps.push(stepToGcsim(s, gc))
-    if (s.action !== 'wait') prev = s
-  }
+    return gc ? [{ s, index, gc }] : []
+  })
+  const isMove = (r: { s: RotStep }) => r.s.action !== 'wait'
+  const move =
+    needsMovement(team.members.map((m) => m.gc)) &&
+    (doc.movement ?? DEFAULT_MOVEMENT) > 0
+      ? `${MOVEMENT_CALL} `
+      : ''
+  let before: Before = []
+  return rows.map((r, i) => {
+    let text = move + stepText(r.s, r.gc, before)
+    if (isMove(r)) before = [{ ...r.s, gc: r.gc }, ...before.slice(0, 2)]
+    // the list starts over after its last step
+    const next =
+      rows[i + 1] ?? (doc.rotations > 1 ? rows.find(isMove) : undefined)
+    const active = before[0]?.gc
+    if (active && next && isMove(next) && next.gc !== active)
+      text += landBeforeSwap(active, before[0])
+    return { index: r.index, text }
+  })
+}
+
+/** indexes of the steps that are simulated: those of characters no longer in the team are not */
+export function simulatedSteps(doc: RotationDoc, team: GcTeam): number[] {
+  const present = new Set(team.members.map((m) => m.teamCharId))
+  return doc.steps.flatMap((s, i) => (present.has(s.teamCharId) ? [i] : []))
+}
+
+export interface ConfigOptions {
+  /** prints STEP_MARK before every step, for the notes under the steps */
+  marks?: boolean
+  /** keeps only the first N steps of the whole run (all loops), to find the one gcsim refuses */
+  first?: number
+}
+
+export function buildConfig(
+  doc: RotationDoc,
+  team: GcTeam,
+  { marks, first }: ConfigOptions = {}
+): string {
+  const gcOf = new Map(team.members.map((m) => [m.teamCharId, m.gc]))
+  const texts = stepTexts(doc, team)
   const firstChar = doc.steps.find(
     (s) => gcOf.has(s.teamCharId) && s.action !== 'wait'
   )
@@ -403,8 +465,32 @@ export function buildConfig(doc: RotationDoc, team: GcTeam): string {
   ]
   if (doc.humanDelays) opts.push('frame_defaults=human')
   if (doc.swapDelay !== undefined) opts.push(`swap_delay=${doc.swapDelay}`)
-  const body = [`print("${LOOP_MARK}");`, ...steps].join('\n')
   const n = Math.max(1, Math.round(doc.rotations || 1))
+  const loops: string[] = []
+  let left = first ?? Number.POSITIVE_INFINITY
+  for (let k = 0; k < n && (left > 0 || k === 0); k++) {
+    const steps = texts
+      .slice(0, left)
+      .map(({ index, text }) =>
+        marks ? `print("${STEP_MARK}${k}.${index}"); ${text}` : text
+      )
+    left -= steps.length
+    const script =
+      k === 0 && texts.some((x) => x.text.startsWith(MOVEMENT_CALL))
+        ? [movementScript(doc.movement ?? DEFAULT_MOVEMENT)]
+        : []
+    // gcsim needs at least one action (a plunge that is never possible has no text)
+    if (k === 0 && !texts.slice(0, first).some((x) => x.text))
+      steps.push('wait(1);')
+    loops.push(
+      [
+        `# rotation ${k + 1}`,
+        ...script,
+        `print("${LOOP_MARK}");`,
+        ...steps,
+      ].join('\n')
+    )
+  }
   return [
     `options ${opts.join(' ')};`,
     ...targetLines(doc, team.targetLine),
@@ -414,9 +500,7 @@ export function buildConfig(doc: RotationDoc, team: GcTeam): string {
     withParams(charLines(team.members), team.members, doc.extra ?? {}),
     `active ${active};`,
     '',
-    Array.from({ length: n }, (_, k) => `# rotation ${k + 1}\n${body}`).join(
-      '\n\n'
-    ),
+    loops.join('\n\n'),
     '',
   ].join('\n')
 }

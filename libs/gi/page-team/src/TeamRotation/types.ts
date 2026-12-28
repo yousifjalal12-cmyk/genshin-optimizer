@@ -65,6 +65,11 @@ export interface RotationDoc {
   swapDelay?: number
   /** gcsim `energy every interval=480,720 amount=1;` (enemy particle drops) */
   enemyEnergy: boolean
+  /**
+   * metres per second the fighting character moves, for characters that are fed by movement
+   * (Iansan's burst); empty = the app's default (gcsim/kit.ts), 0 = stands still
+   */
+  movement?: number
   /** seed of the sample run shown in the timeline */
   seed: string
   /** enemy preset: one enemy, one enemy that cannot be frozen, or two enemies */
@@ -148,6 +153,10 @@ export function migrateRotation(raw: unknown): RotationDoc {
     swapDelay:
       typeof r.swapDelay === 'number' && r.swapDelay >= 0
         ? Math.round(r.swapDelay)
+        : undefined,
+    movement:
+      typeof r.movement === 'number' && r.movement >= 0
+        ? r.movement
         : undefined,
     rotations: Math.min(
       MAX_ROTATIONS,

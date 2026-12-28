@@ -4,7 +4,11 @@
  * (pkg/core/glog, pkg/enemy/attack.go, pkg/core/player/character/energy.go,
  * pkg/modifier/modifier.go, pkg/core/status/status.go).
  */
-import { LOOP_MARK } from './config'
+
+/** printed by the script at the start of every loop, used to measure rotation length */
+export const LOOP_MARK = '@rotation_start'
+/** printed before every step of the sample run: `@step <loop>.<index in doc.steps>` */
+export const STEP_MARK = '@step '
 
 export interface LogLine {
   event: string
@@ -40,6 +44,19 @@ export interface DamageHit {
   amp: string
   cata: string
   target: string
+  /** gcsim's attack tag: what the hit counts as (stepNotes.ts) */
+  tag: number
+  /** frame in which the attack was made; projectiles and summons hit later */
+  source: number
+}
+/** printed by the script right before a step of the list (config.ts) */
+export interface StepMark {
+  loop: number
+  /** index in doc.steps */
+  index: number
+  /** number of actions, and of frames spent waiting, before it */
+  actions: number
+  notReady: number
 }
 export interface StatusSpan {
   /** -1 for team/global statuses */
@@ -92,6 +109,7 @@ export interface ParsedSample {
   notReady: NotReady[]
   applications: Application[]
   loops: number[]
+  steps: StepMark[]
 }
 
 /** parses gcsim ActiveAuraString() entries like "pyro: 20.000" */
@@ -128,6 +146,7 @@ export function parseSample(raw: string): ParsedSample {
   const notReady: NotReady[] = []
   const loops: number[] = []
   const applications: Application[] = []
+  const steps: StepMark[] = []
   let pendingLoop = false
 
   for (const l of logs) {
@@ -142,6 +161,11 @@ export function parseSample(raw: string): ParsedSample {
           break
         }
         if (ci < 0 || ci >= n) break
+        if (action === 'wait') {
+          // waits in a row are one
+          const last = actions[actions.length - 1]
+          if (last?.action === 'wait' && last.member === ci) break
+        }
         if (actions.length) actions[actions.length - 1].end = l.frame
         actions.push({
           member: ci,
@@ -169,9 +193,22 @@ export function parseSample(raw: string): ParsedSample {
             after: auras(d['after']),
           })
         break
-      case 'user':
+      case 'user': {
         if (l.msg.includes(LOOP_MARK)) pendingLoop = true
+        const at = l.msg.indexOf(STEP_MARK)
+        if (at < 0) break
+        const [loop, index] = l.msg
+          .slice(at + STEP_MARK.length)
+          .split('.')
+          .map((x) => Number.parseInt(x, 10))
+        steps.push({
+          loop,
+          index,
+          actions: actions.length,
+          notReady: notReady.length,
+        })
         break
+      }
       case 'sim':
         if (l.msg.includes('not ready'))
           notReady.push({ member: ci, frame: l.frame, msg: l.msg })
@@ -188,6 +225,8 @@ export function parseSample(raw: string): ParsedSample {
           amp: str(d['amp']),
           cata: str(d['cata']),
           target: str(d['target']),
+          tag: num(d['attack-tag']),
+          source: num(d['source_frame']),
         })
         break
       }
@@ -249,5 +288,6 @@ export function parseSample(raw: string): ParsedSample {
     notReady,
     applications,
     loops,
+    steps,
   }
 }
