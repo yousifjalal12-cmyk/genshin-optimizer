@@ -2,6 +2,7 @@ import { CardThemed } from '@genshin-optimizer/common/ui'
 import { Box, CardContent, Link, Typography } from '@mui/material'
 import ReactGA from 'react-ga4'
 import { Trans, useTranslation } from 'react-i18next'
+import DownloadAppCard from './DownloadAppCard'
 import InventoryCard from './InventoryCard'
 
 export default function PageHome() {
@@ -19,6 +20,7 @@ export default function PageHome() {
       }}
     >
       <IntroCard />
+      <DownloadAppCard />
       <InventoryCard />
     </Box>
   )

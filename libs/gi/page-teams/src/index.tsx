@@ -22,6 +22,7 @@ import {
 import { useDatabase } from '@genshin-optimizer/gi/db-ui'
 import { CharacterMultiAutocomplete, TeamCard } from '@genshin-optimizer/gi/ui'
 import AddIcon from '@mui/icons-material/Add'
+import AutoAwesomeIcon from '@mui/icons-material/AutoAwesome'
 import UploadIcon from '@mui/icons-material/Upload'
 import {
   Box,
@@ -38,6 +39,7 @@ import type { ChangeEvent } from 'react'
 import { Suspense, useDeferredValue, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocation, useNavigate } from 'react-router-dom'
+import ReadyTeamsModal from './ReadyTeams'
 import { teamFilterConfigs, teamSortConfigs, teamSortMap } from './TeamSort'
 
 const columns = { xs: 1, sm: 2, md: 2, lg: 3, xl: 3 }
@@ -47,6 +49,7 @@ export default function PageTeams() {
   const { t } = useTranslation([
     'page_team',
     'page_teams',
+    'page_team_rotation',
     // Always load these 2 so character names are loaded for searching/sorting
     'sillyWisher_charNames',
     'charNames_gen',
@@ -63,6 +66,7 @@ export default function PageTeams() {
     navigate(newid)
   }
   const [showImport, onShowImport, onHideImport] = useBoolState()
+  const [showReady, onShowReady, onHideReady] = useBoolState()
   const [data, setData] = useState('')
   // Automatically open the import modal if the state indicates to do so
   useEffect(() => {
@@ -208,6 +212,17 @@ export default function PageTeams() {
       <Box sx={{ display: 'flex', gap: 1 }}>
         <Button fullWidth onClick={onAdd} color="info" startIcon={<AddIcon />}>
           {t('addTeamBtn')}
+        </Button>
+        <Suspense fallback={null}>
+          <ReadyTeamsModal open={showReady} onClose={onHideReady} />
+        </Suspense>
+        <Button
+          fullWidth
+          onClick={onShowReady}
+          color="info"
+          startIcon={<AutoAwesomeIcon />}
+        >
+          {t('page_team_rotation:ready.title')}
         </Button>
         <ModalWrapper open={showImport} onClose={onHideImport}>
           <CardThemed>

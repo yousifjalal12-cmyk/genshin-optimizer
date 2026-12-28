@@ -1,23 +1,37 @@
-/* global Go, importScripts, validateConfig, sample, initializeWorker, simulate, initializeAggregator, aggregate, flush */
+/* global Go, importScripts, validateConfig, sample, initializeWorker, simulate, initializeAggregator, aggregate, flush, optInit, optEval */
 // Runs the gcsim engine (https://github.com/genshinsim/gcsim, MIT) inside a Web Worker.
 // Protocol: postMessage({ id, type: 'validate' | 'sample' | 'run', cfg, seed?, iterations? })
 //   -> { id, ok: true, data } | { id, ok: false, error } | { id, progress } (during 'run')
+// Workers named 'optimizer' (src/TeamRotation/optimizer/pool.ts) share one compiled engine:
+//   { id, type: 'open', module, cfg } first, then { id, type: 'eval', header, first, seeds }
 importScripts('./wasm_exec.js')
 
 let go
+/** set by 'open': the compiled engine and the config whose actions are simulated */
+let shared
 const start = async () => {
   go = new Go()
+  if (shared) {
+    go.run(await WebAssembly.instantiate(shared.module, go.importObject))
+    if (typeof optInit !== 'function')
+      throw new Error('the engine in the browser cache is old: reload the page')
+    const err = errorOf(optInit(shared.cfg))
+    if (err) throw new Error(err)
+    return
+  }
   const url = new URL('./main.wasm', self.location.href)
+  // asks the server whether the cached copy is still the current one
+  const load = () => fetch(url, { cache: 'no-cache' })
   let result
   try {
-    result = await WebAssembly.instantiateStreaming(fetch(url), go.importObject)
+    result = await WebAssembly.instantiateStreaming(load(), go.importObject)
   } catch {
-    const buf = await (await fetch(url)).arrayBuffer()
+    const buf = await (await load()).arrayBuffer()
     result = await WebAssembly.instantiate(buf, go.importObject)
   }
   go.run(result.instance)
 }
-let ready = start()
+let ready = self.name === 'optimizer' ? undefined : start()
 // a Go panic (or out of memory) ends the program: start a fresh one for the next request
 const alive = async () => {
   await ready
@@ -39,7 +53,23 @@ const errorOf = (out) => {
 self.onmessage = async (e) => {
   const { id, type, cfg, seed, iterations } = e.data
   try {
+    if (type === 'open') {
+      shared = { module: e.data.module, cfg }
+      ready = start()
+      await ready
+      return self.postMessage({ id, ok: true })
+    }
     await alive()
+    if (type === 'eval') {
+      const out = optEval(e.data.header, e.data.first, e.data.seeds)
+      const err =
+        typeof out !== 'string'
+          ? 'gcsim stopped unexpectedly (engine restarted)'
+          : errorOf(out)
+      return self.postMessage(
+        err ? { id, ok: false, error: err } : { id, ok: true, data: out }
+      )
+    }
     if (type === 'validate') {
       const out = validateConfig(cfg)
       const err = errorOf(out)

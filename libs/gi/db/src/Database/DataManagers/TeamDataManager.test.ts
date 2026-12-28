@@ -92,6 +92,35 @@ describe('export and import test', () => {
     expect(database.buildTcs.forCharacter('Bennett').length).toEqual(2)
   })
 
+  test('imported rotation follows the new loadouts', () => {
+    const teamCharId = database.teamChars.new('Bennett')
+    const teamId = database.teams.new({
+      loadoutData: [{ teamCharId } as LoadoutDatum],
+      rotation: {
+        steps: [{ teamCharId, action: 'skill' }],
+        optimizer: { weapons: true, keepTeams: ['team_9'] },
+      },
+    })
+    const imported = database.teams.get(
+      database.teams.import(
+        database.teams.export(teamId, [
+          {
+            convertbuilds: [],
+            convertEquipped: false,
+            convertTcBuilds: [],
+            exportCustomMultiTarget: [],
+          },
+        ])
+      )
+    )!
+    const newId = imported.loadoutData[0]!.teamCharId
+    expect(newId).not.toEqual(teamCharId)
+    expect(imported.rotation).toEqual({
+      steps: [{ teamCharId: newId, action: 'skill' }],
+      optimizer: { weapons: true },
+    })
+  })
+
   test('deleting loadout does not delete builds', () => {
     const teamCharId = database.teamChars.new('HuTao')
     database.builds.new({ characterKey: 'HuTao' })

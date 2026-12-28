@@ -29,5 +29,10 @@ cd apps/android-app && npm ci && npm run apk:debug
 # -> android/app/build/outputs/apk/debug/app-debug.apk
 ```
 
+The site's home page links to the APK of the latest release (`GO-Rotation.apk`,
+`NX_URL_ANDROID_APP` in the workflow). The card is hidden inside the app and in builds without that link.
+
 The APK is signed with the debug key: on the phone allow "install unknown apps" for the
 browser/file manager you open it with. A Play Store release would need a release keystore.
+Every GitHub build has a new debug key, so Android refuses to install one over another: back up the
+data, uninstall, then install the new version.

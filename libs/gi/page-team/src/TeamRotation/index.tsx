@@ -73,6 +73,7 @@ import {
   type GcTeam,
   goTeamToGcsim,
 } from './gcsim/config'
+import itemParams from './gcsim/gcsimItemParams.json'
 import {
   type ActionButton,
   buttonsFor,
@@ -82,15 +83,15 @@ import {
   endingsFor,
   paramsOf,
 } from './gcsim/presets'
-import itemParams from './gcsim/gcsimItemParams.json'
 import { type ParsedSample, parseSample } from './gcsim/sample'
+import OptimizerCard from './optimizer/OptimizerCard'
 import {
-  type EnemyPreset,
   type Ending,
+  type EnemyPreset,
   type GcAction,
   type HurtSettings,
-  type MemberParams,
   MAX_ROTATIONS,
+  type MemberParams,
   migrateRotation,
   type RotationDoc,
   type RotStep,
@@ -332,6 +333,15 @@ export default function TeamRotation({ teamId }: { teamId: string }) {
       .finally(() => setProgress(undefined))
   }
 
+  // new builds from the optimizer: show their DPS as soon as they are in the config
+  const gearChanges = useRef(false)
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only when the config changes
+  useEffect(() => {
+    if (!gearChanges.current) return
+    gearChanges.current = false
+    run()
+  }, [config])
+
   const update = (p: Partial<RotationDoc>) => setDoc({ ...doc, ...p })
   if (!gcTeam.members.length)
     return <Alert severity="info">{t('noMembers')}</Alert>
@@ -345,6 +355,18 @@ export default function TeamRotation({ teamId }: { teamId: string }) {
         team={gcTeam}
         config={config}
         endFrame={sample?.endFrame}
+      />
+      <OptimizerCard
+        teamId={teamId}
+        doc={doc}
+        update={update}
+        gcTeam={gcTeam}
+        teamCalc={teamCalc}
+        config={config}
+        runnable={runnable}
+        onApplied={() => {
+          gearChanges.current = true
+        }}
       />
       <CardThemed bgt="light">
         <CardContent sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
@@ -651,6 +673,19 @@ function HeaderCard({
                   update({ seed: e.target.value.replace(/\D/g, '') })
                 }
                 sx={{ width: 150 }}
+              />
+              <NumField
+                label={t('settings.swapDelay')}
+                value={doc.swapDelay}
+                placeholder={t('steps.default')}
+                min={0}
+                max={60}
+                width={190}
+                onChange={(v) =>
+                  update({
+                    swapDelay: v === undefined ? undefined : Math.round(v),
+                  })
+                }
               />
             </Box>
             <FormControlLabel

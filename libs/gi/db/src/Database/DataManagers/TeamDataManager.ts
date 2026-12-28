@@ -275,7 +275,11 @@ export class TeamDataManager extends DataManager<
         const newId = newLoadoutData[i]?.teamCharId
         if (oldId && newId) json = json.split(`"${oldId}"`).join(`"${newId}"`)
       })
-      newRotation = JSON.parse(json)
+      const imported: { optimizer?: { keepTeams?: string[] } } =
+        JSON.parse(json)
+      // these are ids of other teams in the database it came from
+      delete imported.optimizer?.keepTeams
+      newRotation = imported
     }
     if (
       !this.set(id, {

@@ -12,7 +12,8 @@
     "rotations": "Rotation repeats",
     "length": "Rotation length (from gcsim frames)",
     "lengthValue": "{{one}}s each · {{total}}s total",
-    "capped": "— stopped (see warning)"
+    "capped": "— stopped (see warning)",
+    "swapDelay": "Swap delay (frames)"
   },
   "add": {
     "title": "Add actions",
@@ -210,5 +211,46 @@
     "title": "Weapon stacks & character settings",
     "none": "No settings for this team in gcsim.",
     "tip": "gcsim +params for characters, weapons and sets (descriptions are gcsim's). Empty = gcsim's default."
+  },
+  "optimizer": {
+    "title": "Optimize the whole team",
+    "tip": "One tap searches your artifacts for the builds that give this rotation its highest team DPS together. Every team is simulated with gcsim, not estimated.",
+    "run": "Optimize the team",
+    "stop": "Stop",
+    "weapons": "Choose weapons too",
+    "keep": "Keep the gear of these teams",
+    "keepTip": "Artifacts and weapons these teams use are left to them, e.g. for the two Abyss halves.",
+    "minimums": "Minimum stats per character",
+    "minimumsTip": "Builds below a minimum are never offered. These are the stat constraints of each character’s Optimize tab, so they are shared with it.",
+    "energyNow": "ER now {{er}}",
+    "energy": "Energy Recharge",
+    "needsSteps": "Add actions to the rotation first.",
+    "tcBuild": "on a theorycraft build. The search uses real artifacts and starts from what the character wears; the theorycraft build stays saved.",
+    "starting": "Starting the engines…",
+    "noneYet": "Searching… no team reaches all minimums yet",
+    "soFar": "Searching… best so far: {{to}} DPS ({{gain}}, was {{from}})",
+    "alreadyBest": "The artifacts this team uses now are already the best the search could find.",
+    "unmet": "No team reaches the minimum stats. Out of reach: {{names}}. Lower the minimum, or allow more artifacts and weapons.",
+    "stale": "Something changed since this search",
+    "apply": "Apply to the team",
+    "discard": "Discard",
+    "applyTip": "Outlined pieces are new; the icon below shows who wears them now. Apply saves them as builds of this team: nothing is equipped, deleted or taken from other teams.",
+    "applied": "Applied. The new builds are selected on this team.",
+    "undo": "Undo",
+    "buildName": "Best for {{team}}",
+    "buildDescription": "Made by the team optimizer in the Rotation tab."
+  },
+  "ready": {
+    "title": "Ready teams",
+    "tip": "Teams with a finished rotation. Choose one, then press “Optimize the team” in its Rotation tab to fit it with your own artifacts and weapons.",
+    "search": "Characters in the team",
+    "onlyOwned": "Only characters I have",
+    "count": "{{n}} of {{of}} teams",
+    "cons": "for C{{n}}",
+    "missing": "not in your data",
+    "dps": "Team DPS with sample gear, not yours",
+    "use": "Use",
+    "close": "Close",
+    "source": "Rotation from the KQM gcsim database: {{link}}"
   }
 }

@@ -1,0 +1,244 @@
+diff --git a/cmd/wasm/opt.go b/cmd/wasm/opt.go
+new file mode 100644
+index 00000000..3e16ad6f
+--- /dev/null
++++ b/cmd/wasm/opt.go
+@@ -0,0 +1,124 @@
++//go:build !codeanalysis && js && wasm
++
++// GO Rotation: fast comparison of builds for the team artifact optimizer. Hits deal their
++// average crit damage and every build gets the same seeds, so a few runs are enough to rank
++// builds. The numbers shown to the user come from the normal run in main.go.
++package main
++
++import (
++	"encoding/json"
++	"syscall/js"
++
++	"github.com/genshinsim/gcsim/pkg/core/attributes"
++	"github.com/genshinsim/gcsim/pkg/core/event"
++	"github.com/genshinsim/gcsim/pkg/core/info"
++	"github.com/genshinsim/gcsim/pkg/gcs/ast"
++	"github.com/genshinsim/gcsim/pkg/gcs/eval"
++	"github.com/genshinsim/gcsim/pkg/simulation"
++	"github.com/genshinsim/gcsim/pkg/simulator"
++)
++
++var (
++	optFile *ast.File
++	optProg ast.Node
++)
++
++type optResult struct {
++	// damage per seed, enemy and character; frames per seed
++	Damage [][][]float64 `json:"damage"`
++	Frames []int         `json:"frames"`
++	// per character: base HP, ATK (with weapon) and DEF, and Energy Recharge at the start
++	Base [][4]float64 `json:"base"`
++}
++
++func init() {
++	js.Global().Set("optInit", js.FuncOf(optInit))
++	js.Global().Set("optEval", js.FuncOf(optEval))
++}
++
++// optInit(cfg: string) -> error string | undefined; keeps the action list of cfg
++func optInit(this js.Value, args []js.Value) (out interface{}) {
++	defer func() {
++		if r := recover(); r != nil {
++			out = errorRecover(r)
++		}
++	}()
++	file := ast.NewFile()
++	_, prog, err := simulator.Parse(file, args[0].String())
++	if err != nil {
++		return marshal(err)
++	}
++	optFile, optProg = file, prog
++	return nil
++}
++
++// optEval(header: string, firstSeed: number, seeds: number) -> string (optResult)
++// header is a config without actions: options, targets, characters
++func optEval(this js.Value, args []js.Value) (out interface{}) {
++	defer func() {
++		if r := recover(); r != nil {
++			out = errorRecover(r)
++		}
++	}()
++	cfg, _, err := simulator.Parse(ast.NewFile(), args[0].String())
++	if err != nil {
++		return marshal(err)
++	}
++	cfg.Settings.CollectStats = []string{""} // none
++	first, n := args[1].Int(), args[2].Int()
++	res := optResult{}
++	for i := range n {
++		if err := optRun(cfg.Copy(), int64(first+i), &res); err != nil {
++			return marshal(err)
++		}
++	}
++	b, err := json.Marshal(res)
++	if err != nil {
++		return marshal(err)
++	}
++	return string(b)
++}
++
++func optRun(cfg *info.ActionList, seed int64, res *optResult) error {
++	core, err := simulation.NewCore(seed, false, cfg)
++	if err != nil {
++		return err
++	}
++	core.Flags.AverageCrit = true
++	ev, err := eval.NewEvaluator(optFile, optProg.Copy(), core)
++	if err != nil {
++		return err
++	}
++	sim, err := simulation.New(cfg, ev, core)
++	if err != nil {
++		return err
++	}
++	if res.Base == nil {
++		for _, c := range core.Player.Chars() {
++			res.Base = append(res.Base, [4]float64{
++				c.BaseStats[attributes.BaseHP],
++				c.BaseStats[attributes.BaseATK],
++				c.BaseStats[attributes.BaseDEF],
++				c.Stat(attributes.ER),
++			})
++		}
++	}
++	dmg := make([][]float64, len(cfg.Targets))
++	for i := range dmg {
++		dmg[i] = make([]float64, len(cfg.Characters))
++	}
++	core.Events.Subscribe(event.OnEnemyDamage, func(args ...any) {
++		target := args[0].(info.Target)
++		// enemies are created first, in order, so their keys are 1, 2, ...
++		if i := int(target.Key()) - 1; target.Type() == info.TargettableEnemy && i >= 0 && i < len(dmg) {
++			dmg[i][args[1].(*info.AttackEvent).Info.ActorIndex] += args[2].(float64)
++		}
++	}, "go-rotation-optimizer")
++	r, err := sim.Run()
++	if err != nil {
++		return err
++	}
++	res.Damage = append(res.Damage, dmg)
++	res.Frames = append(res.Frames, r.Duration)
++	return nil
++}
+diff --git a/pkg/core/attack.go b/pkg/core/attack.go
+index eec9527d..e2b523da 100644
+--- a/pkg/core/attack.go
++++ b/pkg/core/attack.go
+@@ -1,6 +1,7 @@
+ package core
+ 
+ import (
++	"cmp"
+ 	"fmt"
+ 	"slices"
+ 
+@@ -114,6 +115,39 @@ type specialReactionContrib = struct {
+ 	ae      info.AttackEvent
+ }
+ 
++// GO Rotation: average of the ranked sum below over every crit outcome of the contributors.
++// Averaging each contributor first would be too low, because a crit also changes the ranking.
++func averageSpecialReactionDmg(contributions []specialReactionContrib) float64 {
++	total := 0.0
++	vals := make([]float64, len(contributions))
++	for mask := 0; mask < 1<<len(contributions); mask++ {
++		chance := 1.0
++		for i := range contributions {
++			st := &contributions[i].ae.Snapshot.Stats
++			cr := min(max(st[attributes.CR], 0), 1)
++			dmg := contributions[i].dmg
++			if contributions[i].isCrit {
++				dmg /= 1 + st[attributes.CD]
++			}
++			if mask&(1<<i) != 0 {
++				chance *= cr
++				dmg *= 1 + st[attributes.CD]
++			} else {
++				chance *= 1 - cr
++			}
++			vals[i] = dmg
++		}
++		if chance == 0 {
++			continue
++		}
++		slices.SortFunc(vals, func(a, b float64) int { return cmp.Compare(b, a) })
++		for i, v := range vals {
++			total += chance * v * specialReactContribMult[i]
++		}
++	}
++	return total
++}
++
+ // Queues a special reaction attack with the given contributors. ai.Mult is
+ // used for any additional multipliers on top of the reaction multiplier
+ func (c *Core) QueueSpecialReactionAttack(contribMap [info.MaxChars]bool,
+@@ -244,7 +278,12 @@ func (c *Core) applySpecialReactionAttackWithSnap(contribMap [info.MaxChars]bool
+ 			Write("flat_dmg", &contr.ae.Info.FlatDmg).
+ 			Write("elevation", &contr.ae.Info.Elevation)
+ 
+-		ai.FlatDmg += contr.dmg * specialReactContribMult[i]
++		if !c.Flags.AverageCrit {
++			ai.FlatDmg += contr.dmg * specialReactContribMult[i]
++		}
++	}
++	if c.Flags.AverageCrit {
++		ai.FlatDmg += averageSpecialReactionDmg(contributions)
+ 	}
+ 
+ 	snap := info.Snapshot{}
+diff --git a/pkg/core/core.go b/pkg/core/core.go
+index 71107d1a..d80b5add 100644
+--- a/pkg/core/core.go
++++ b/pkg/core/core.go
+@@ -44,6 +44,7 @@ type Flags struct {
+ 	DefHalt           bool // for hitlag
+ 	EnableHitlag      bool // hitlag enabled
+ 	IgnoreBurstEnergy bool // for ignoring energy when using burst
++	AverageCrit       bool // GO Rotation: average instead of rolled crit damage; the roll still decides procs
+ 	Custom            map[string]float64
+ }
+ 
+diff --git a/pkg/enemy/damage.go b/pkg/enemy/damage.go
+index 6e45b47d..9014bd4c 100644
+--- a/pkg/enemy/damage.go
++++ b/pkg/enemy/damage.go
+@@ -94,9 +94,14 @@ func (e *Enemy) calc(atk *info.AttackEvent, evt glog.Event, grpMult float64) (fl
+ 
+ 	// check if crit
+ 	if atk.Info.HitWeakPoint || e.Core.Rand.Float64() <= atk.Snapshot.Stats[attributes.CR] {
+-		damage *= (1 + atk.Snapshot.Stats[attributes.CD])
+ 		isCrit = true
+ 	}
++	switch {
++	case e.Core.Flags.AverageCrit && !atk.Info.HitWeakPoint:
++		damage *= 1 + atk.Snapshot.Stats[attributes.CR]*atk.Snapshot.Stats[attributes.CD]
++	case isCrit:
++		damage *= (1 + atk.Snapshot.Stats[attributes.CD])
++	}
+ 
+ 	preampdmg := damage
+ 
+@@ -268,9 +273,14 @@ func (e *Enemy) calcDirectReaction(atk *info.AttackEvent, evt glog.Event, grpMul
+ 
+ 	// check if crit
+ 	if atk.Info.HitWeakPoint || e.Core.Rand.Float64() <= atk.Snapshot.Stats[attributes.CR] {
+-		damage *= (1 + atk.Snapshot.Stats[attributes.CD])
+ 		isCrit = true
+ 	}
++	switch {
++	case e.Core.Flags.AverageCrit && !atk.Info.HitWeakPoint:
++		damage *= 1 + atk.Snapshot.Stats[attributes.CR]*atk.Snapshot.Stats[attributes.CD]
++	case isCrit:
++		damage *= (1 + atk.Snapshot.Stats[attributes.CD])
++	}
+ 
+ 	if e.Core.Flags.LogDebug {
+ 		elePer := 0.0

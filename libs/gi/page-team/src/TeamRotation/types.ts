@@ -61,6 +61,8 @@ export interface RotationDoc {
   iterations: number
   /** gcsim `options frame_defaults=human` (gcsim's human-delay preset) */
   humanDelays: boolean
+  /** gcsim `options swap_delay=N`: frames lost on every swap; empty = gcsim's default */
+  swapDelay?: number
   /** gcsim `energy every interval=480,720 amount=1;` (enemy particle drops) */
   enemyEnergy: boolean
   /** seed of the sample run shown in the timeline */
@@ -71,6 +73,15 @@ export interface RotationDoc {
   hurt?: HurtSettings
   /** gcsim `+params` per team member: character line, weapon, artifact sets */
   extra: Record<string, MemberParams>
+  /** settings of the team artifact optimizer */
+  optimizer?: OptimizerSettings
+}
+
+export interface OptimizerSettings {
+  /** choose weapons too, not only artifacts */
+  weapons?: boolean
+  /** ids of the teams whose artifacts and weapons stay untouched */
+  keepTeams?: string[]
 }
 
 export type EnemyPreset = 'normal' | 'boss' | 'two'
@@ -134,6 +145,10 @@ export function migrateRotation(raw: unknown): RotationDoc {
       ? (r.enemy as EnemyPreset)
       : 'normal',
     extra: r.extra && typeof r.extra === 'object' ? r.extra : {},
+    swapDelay:
+      typeof r.swapDelay === 'number' && r.swapDelay >= 0
+        ? Math.round(r.swapDelay)
+        : undefined,
     rotations: Math.min(
       MAX_ROTATIONS,
       Math.max(1, Math.round(Number(r.rotations) || d.rotations))

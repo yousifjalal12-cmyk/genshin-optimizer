@@ -59,6 +59,8 @@ jobs:
         env:
           NX_DAEMON: false
           NX_URL_GITHUB_GO_CURRENT_VERSION: 'https://github.com/${{ github.repository }}/commit/${{ github.sha }}'
+          # download button on the home page; the release step below uploads this file
+          NX_URL_ANDROID_APP: 'https://github.com/${{ github.repository }}/releases/latest/download/GO-Rotation.apk'
       - name: Compress images (pngquant, same file names)
         run: |
           for i in 1 2 3; do
@@ -97,7 +99,7 @@ jobs:
           cd android
           ./gradlew --no-daemon assembleDebug
           mkdir -p ../../../apk
-          cp app/build/outputs/apk/debug/app-debug.apk ../../../apk/GO-Rotation-${{ github.run_number }}.apk
+          cp app/build/outputs/apk/debug/app-debug.apk ../../../apk/GO-Rotation.apk
       - uses: actions/upload-artifact@v4
         with:
           name: GO-Rotation-apk
@@ -110,5 +112,6 @@ jobs:
           gh release create "app-${{ github.run_number }}" apk/*.apk \
             --title "GO Rotation app #${{ github.run_number }}" \
             --notes "Android APK (install on the phone, allow 'install unknown apps'). Built from ${{ github.sha }}." \
+            --latest \
             --target "${{ github.sha }}"
 

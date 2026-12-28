@@ -45,5 +45,12 @@
       "translator": "Translations Manager",
       "TC": "TC Correspondent"
     }
+  },
+  "app": {
+    "title": "Get the app",
+    "android": "Works offline. Allow “install unknown apps” when the phone asks.",
+    "update": "To update: back up your data in Settings, uninstall the old app, then install the new one and restore the data.",
+    "download": "Download for Android (APK)",
+    "ios": "On iPhone: open the site in Safari, tap Share, then “Add to Home Screen”."
   }
 }
