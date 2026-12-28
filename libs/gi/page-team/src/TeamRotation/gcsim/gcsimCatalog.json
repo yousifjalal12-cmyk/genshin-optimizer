@@ -4932,6 +4932,50 @@
    },
    "shortcuts": []
   },
+  "linnea": {
+   "abilities": {
+    "attack": {
+     "note": null,
+     "params": {
+      "travel": "Projectile travel time. Default 10 frames."
+     }
+    },
+    "burst": {
+     "note": null,
+     "params": {}
+    },
+    "skill": {
+     "note": null,
+     "params": {}
+    }
+   },
+   "actions": [
+    "aim",
+    "attack",
+    "burst",
+    "skill"
+   ],
+   "frameSources": [
+    {
+     "count": "https://docs.google.com/spreadsheets/d/1JBfw7ObsV8QXKiOEsrkeTcc36yChs9azBST5514U5uI/",
+     "count_credit": "caramielle.",
+     "video": "https://youtu.be/EczNMc6Q3R4",
+     "video_credit": "caramielle."
+    },
+    {
+     "count": "https://docs.google.com/spreadsheets/d/1JBfw7ObsV8QXKiOEsrkeTcc36yChs9azBST5514U5uI/",
+     "count_credit": "caramielle.",
+     "video": "https://youtu.be/CdDFKsKmRz0",
+     "video_credit": "caramielle."
+    }
+   ],
+   "params": {
+    "attack": [
+     "travel"
+    ]
+   },
+   "shortcuts": []
+  },
   "lisa": {
    "abilities": {
     "attack": {
@@ -6143,6 +6187,54 @@
    "shortcuts": [
     "demoiselle"
    ]
+  },
+  "nefer": {
+   "abilities": {
+    "attack": {
+     "note": null,
+     "params": {}
+    },
+    "burst": {
+     "note": null,
+     "params": {}
+    },
+    "charge": {
+     "note": null,
+     "params": {
+      "early_cancel": "Cancels 2nd hit of Nefer's phantasm charge attack when value is not 0.",
+      "hold": "0 for Tap (default), value between 1 and 150 for Hold. Used for duration of slither state."
+     }
+    },
+    "cons": {
+     "note": null,
+     "params": {}
+    },
+    "skill": {
+     "note": null,
+     "params": {}
+    }
+   },
+   "actions": [
+    "attack",
+    "burst",
+    "charge",
+    "skill"
+   ],
+   "frameSources": [
+    {
+     "count": "https://docs.google.com/spreadsheets/d/1JMqNGKIXK8KM_rpP3eu8lYFnjYbIuX45f_QqxSBsTYY/edit#gid=0",
+     "count_credit": "caramielle.",
+     "video": "https://youtu.be/QeYtpxgiZeo",
+     "video_credit": "caramielle."
+    }
+   ],
+   "params": {
+    "charge": [
+     "early_cancel",
+     "hold"
+    ]
+   },
+   "shortcuts": []
   },
   "neuvillette": {
    "abilities": {
@@ -7964,6 +8056,61 @@
    },
    "shortcuts": []
   },
+  "vodyanitsa": {
+   "abilities": {
+    "attack": {
+     "note": null,
+     "params": {
+      "travel": "Projectile travel time. Default 10 frames."
+     }
+    },
+    "burst": {
+     "note": null,
+     "params": {}
+    },
+    "charge": {
+     "note": null,
+     "params": {
+      "travel": "Projectile travel time. Default 10 frames."
+     }
+    },
+    "skill": {
+     "note": null,
+     "params": {}
+    }
+   },
+   "actions": [
+    "attack",
+    "burst",
+    "charge",
+    "skill"
+   ],
+   "frameSources": [
+    {
+     "count": "https://docs.google.com/spreadsheets/d/1l-rgH3cR58AQ55MbxoUK-yTPeN-QriJUDSho1E6rIPc/edit?usp=sharing",
+     "count_credit": "caramielle.",
+     "video": "https://youtu.be/n2-Kmdb2H8Y",
+     "video_credit": "caramielle."
+    },
+    {
+     "count": "https://docs.google.com/spreadsheets/d/1l-rgH3cR58AQ55MbxoUK-yTPeN-QriJUDSho1E6rIPc/edit?usp=sharing",
+     "count_credit": "caramielle.",
+     "video": "https://youtu.be/vGzXHpPYsoY",
+     "video_credit": "caramielle."
+    }
+   ],
+   "params": {
+    "attack": [
+     "travel"
+    ],
+    "charge": [
+     "travel"
+    ]
+   },
+   "shortcuts": [
+    "vody"
+   ]
+  },
   "wanderer": {
    "abilities": {
     "asc": {
@@ -9125,8 +9272,9 @@
     "skill": {
      "note": null,
      "params": {
+      "duration": "Duration of the Stone Stele in frames, between 1 and 1860. Default 1860 (31 seconds). If hold_nostele is 1, this parameter is ignored.",
       "hold": "0 for Tap (default), 1 for Hold.",
-      "hold_nostele": "If 1, no Stone Stele will be created (i.e. shield only) and Hold will be performed. Default 0."
+      "hold_nostele": "If 1, the Stone Stele will be destroyed in 1 frame and Hold will be performed. Default 0."
      }
     },
     "walk": {
@@ -9169,7 +9317,8 @@
    "params": {
     "skill": [
      "hold",
-     "hold_nostele"
+     "hold_nostele",
+     "duration"
     ]
    },
    "shortcuts": [
@@ -9226,7 +9375,7 @@
    "shortcuts": []
   }
  },
- "commit": "c281f84f3486bbe8a11a9f7e0f98218a569e9c2a",
+ "commit": "f9fe5f2da083fcf4f6af957a79c309483349f3ca",
  "sets": [
   "adaycarvedfromrisingwinds",
   "archaicpetra",
@@ -9387,6 +9536,7 @@
   "hereticsmoltenblade",
   "huntersbow",
   "hunterspath",
+  "hymnofthemaelstrom",
   "ibispiercer",
   "ironpoint",
   "ironsting",
