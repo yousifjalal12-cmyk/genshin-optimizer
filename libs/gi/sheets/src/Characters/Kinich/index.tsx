@@ -36,12 +36,12 @@ const dm = {
       skillParam_gen.auto[a++], // 1
       skillParam_gen.auto[a++], // 2
       skillParam_gen.auto[a++], // 3
-      skillParam_gen.auto[a++], // mid-air
+      skillParam_gen.auto[8], // mid-air
     ],
   },
   charged: {
+    dmg: skillParam_gen.auto[a++], // x3
     stam: skillParam_gen.auto[a++][0],
-    dmg: skillParam_gen.auto[a++], // x4
   },
   plunging: {
     dmg: skillParam_gen.auto[a++],
