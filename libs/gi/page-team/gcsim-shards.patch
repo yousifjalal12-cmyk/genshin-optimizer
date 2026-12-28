@@ -1,0 +1,116 @@
+diff --git a/internal/artifacts/archaic/archaic.go b/internal/artifacts/archaic/archaic.go
+index a283e171..945d7ae3 100644
+--- a/internal/artifacts/archaic/archaic.go
++++ b/internal/artifacts/archaic/archaic.go
+@@ -23,6 +23,9 @@ func (s *Set) SetIndex(idx int) { s.Index = idx }
+ func (s *Set) GetCount() int    { return s.Count }
+ func (s *Set) Init() error      { return nil }
+ 
++// Element of the current 4pc bonus
++func (s *Set) Element() attributes.Element { return s.element }
++
+ func NewSet(core *core.Core, char *character.CharWrapper, count int, param map[string]int) (info.Set, error) {
+ 	s := Set{Count: count}
+ 
+diff --git a/pkg/simulation/shards.go b/pkg/simulation/shards.go
+new file mode 100644
+index 00000000..d8f17d01
+--- /dev/null
++++ b/pkg/simulation/shards.go
+@@ -0,0 +1,84 @@
++package simulation
++
++import (
++	"github.com/genshinsim/gcsim/internal/template/crystallize"
++	"github.com/genshinsim/gcsim/pkg/core"
++	"github.com/genshinsim/gcsim/pkg/core/attributes"
++	"github.com/genshinsim/gcsim/pkg/core/event"
++	"github.com/genshinsim/gcsim/pkg/core/info"
++	"github.com/genshinsim/gcsim/pkg/core/keys"
++)
++
++const petraBuff = "archaic-4pc"
++
++// setupShardPickup - GO Rotation: the active character picks up Crystallize shards, as in the game.
++// gcsim leaves that to pick_up_crystallize in the action list, which GO's rotations do not have.
++//
++// With 4pc Archaic Petra in the team only its wearer picks shards up (others would waste them),
++// and prefers the element that has dealt the most damage a DMG bonus can raise so far: a shard that would replace the
++// bonus for a better element stays on the ground.
++func setupShardPickup(c *core.Core) {
++	chars := c.Player.Chars()
++	geo := false
++	petra := make([]interface{ Element() attributes.Element }, len(chars))
++	hasPetra := false
++	for i, char := range chars {
++		geo = geo || char.Base.Element == attributes.Geo
++		set, ok := char.Equip.Sets[keys.ArchaicPetra]
++		if !ok || set.GetCount() < 4 {
++			continue
++		}
++		if s, ok := set.(interface{ Element() attributes.Element }); ok {
++			petra[i] = s
++			hasPetra = true
++		}
++	}
++	if !geo {
++		return
++	}
++
++	var dealt [attributes.Quicken + 1]float64
++	if hasPetra {
++		c.Events.Subscribe(event.OnEnemyDamage, func(args ...any) {
++			atk := args[1].(*info.AttackEvent).Info
++			// DMG bonuses do nothing for reaction damage
++			if !atk.AttackTag.IsReaction() && !atk.AttackTag.IsDirect() {
++				dealt[atk.Element] += args[2].(float64)
++			}
++		}, "go-rotation-shards")
++	}
++
++	c.Events.Subscribe(event.OnTick, func(args ...any) {
++		active := c.Player.Active()
++		wearer := petra[active]
++		if hasPetra && wearer == nil {
++			return
++		}
++		var current attributes.Element
++		buffed, fresh := false, false
++		if wearer != nil {
++			current = wearer.Element()
++			left := chars[active].StatusDuration(petraBuff)
++			buffed = left > 0
++			// more shards of the same element are kept to extend the bonus later
++			fresh = left > 9*60
++		}
++		var best *crystallize.Shard
++		for _, g := range c.Combat.Gadgets() {
++			shard, ok := g.(*crystallize.Shard)
++			if !ok || c.F < shard.EarliestPickup {
++				continue
++			}
++			ele := shard.Shield.Ele
++			if buffed && (ele == current && fresh || ele != current && dealt[ele] <= dealt[current]) {
++				continue
++			}
++			if best == nil || dealt[ele] > dealt[best.Shield.Ele] {
++				best = shard
++			}
++		}
++		if best != nil {
++			best.AddShieldKillShard()
++		}
++	}, "go-rotation-shards")
++}
+diff --git a/pkg/simulation/simulation.go b/pkg/simulation/simulation.go
+index 5007c5f5..244e6b42 100644
+--- a/pkg/simulation/simulation.go
++++ b/pkg/simulation/simulation.go
+@@ -69,6 +69,7 @@ func New(cfg *info.ActionList, eval action.Evaluator, c *core.Core) (*Simulation
+ 	// nightsoul and ascendant gleam require char stats to be initialized
+ 	setupNightsoulBurst(c)
+ 	setupAscendantGleam(c)
++	setupShardPickup(c)
+ 
+ 	for _, collector := range stats.Collectors() {
+ 		enabled := cfg.Settings.CollectStats

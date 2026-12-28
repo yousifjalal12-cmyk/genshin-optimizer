@@ -28,6 +28,9 @@ git -C "$WORK" apply "$HERE/gcsim-go-rotation.patch"
 git -C "$WORK" apply "$HERE/gcsim-nefer.patch"
 # GO Rotation patch, team artifact optimizer: average-crit runs and a call that evaluates many builds
 git -C "$WORK" apply "$HERE/gcsim-optimizer.patch"
+# GO Rotation patch: the active character picks up Crystallize shards (4pc Archaic Petra, 4pc Nighttime
+# Whispers, Verdict, Navia); gcsim itself only does that when the action list says so
+git -C "$WORK" apply "$HERE/gcsim-shards.patch"
 (cd "$WORK/cmd/wasm" && GOOS=js GOARCH=wasm go build -trimpath -ldflags="-s -w" -o "$HERE/assets/gcsim/main.wasm" .)
 cp "$(go env GOROOT)/lib/wasm/wasm_exec.js" "$HERE/assets/gcsim/wasm_exec.js"
 python3 "$HERE/src/TeamRotation/gcsim/generateCatalog.py" "$WORK" > "$HERE/src/TeamRotation/gcsim/gcsimCatalog.json"
