@@ -84,7 +84,7 @@ export interface NoteHit {
   count: number
   damage: number
 }
-export type WaitReason = 'energy' | 'cooldown' | 'stamina' | 'swap'
+export type WaitReason = 'energy' | 'cooldown' | 'stamina' | 'dash' | 'swap'
 export interface StepNote {
   /** loops in which the run reached the step */
   loops: number
@@ -217,7 +217,7 @@ export function hitActions(s: ParsedSample): (number | undefined)[] {
 /** why gcsim could not perform an action in that frame */
 function waitReason(s: ParsedSample, w: NotReady): WaitReason {
   if (w.msg.includes('execute swap')) return 'swap'
-  if (/execute (charge|dash)/.test(w.msg)) return 'stamina'
+  if (/execute (charge|dash)/.test(w.msg)) return w.dashCd ? 'dash' : 'stamina'
   if (!w.msg.includes('execute burst')) return 'cooldown'
   const last = findLast(s.energy[w.member], (e) => e.frame <= w.frame)
   return last && last.energy < s.maxEnergy[w.member] - 1e-6

@@ -93,6 +93,8 @@ export interface NotReady {
   member: number
   frame: number
   msg: string
+  /** a dash that waits for its cooldown (two dashes in a row), not for stamina */
+  dashCd?: boolean
 }
 
 export interface ParsedSample {
@@ -148,6 +150,8 @@ export function parseSample(raw: string): ParsedSample {
   const applications: Application[] = []
   const steps: StepMark[] = []
   let pendingLoop = false
+  /** last frame in which the dash was on cooldown */
+  let dashCdAt = -1
 
   for (const l of logs) {
     const d = l.logs ?? {}
@@ -211,7 +215,16 @@ export function parseSample(raw: string): ParsedSample {
       }
       case 'sim':
         if (l.msg.includes('not ready'))
-          notReady.push({ member: ci, frame: l.frame, msg: l.msg })
+          notReady.push({
+            member: ci,
+            frame: l.frame,
+            msg: l.msg,
+            ...(dashCdAt === l.frame && { dashCd: true }),
+          })
+        break
+      case 'warning':
+        // comes right before the line of the action that is not ready
+        if (l.msg === 'dash on cooldown') dashCdAt = l.frame
         break
       case 'damage': {
         // index of the attacker is in char_index

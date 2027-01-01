@@ -286,6 +286,7 @@
     "energy": "energy",
     "cooldown": "cooldown",
     "stamina": "stamina",
+    "dash": "dash cooldown (after two dashes in a row)",
     "swap": "swap cooldown"
   },
   "refusal": {

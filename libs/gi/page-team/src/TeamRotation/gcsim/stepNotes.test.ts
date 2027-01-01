@@ -258,3 +258,28 @@ it('leaves the waiting of a later step out of the time, also past a skipped step
   expect(notes.map((n) => n?.waited)).toEqual([0, 0, 90])
   expect(notes.map((n) => n?.skipped)).toEqual([0, 1, 0])
 })
+
+it('tells the cooldown of a dash from missing stamina', () => {
+  const steps: RotStep[] = [
+    { id: 'd', teamCharId: 'a', action: 'dash', params: {}, repeat: 1 },
+  ]
+  const wait = (dashCd?: boolean) =>
+    stepNotes(
+      {
+        ...emptySample,
+        actions: [
+          { member: 0, action: 'dash', label: 'dash', start: 48, end: 70 },
+        ],
+        notReady: Array.from({ length: 48 }, (_, i) => ({
+          member: 0,
+          frame: i,
+          msg: 'could not execute dash; action not ready',
+          dashCd,
+        })),
+        steps: [{ loop: 0, index: 0, actions: 0, notReady: 0 }],
+      },
+      steps
+    )[0]?.waitFor
+  expect(wait(true)).toBe('dash')
+  expect(wait()).toBe('stamina')
+})
