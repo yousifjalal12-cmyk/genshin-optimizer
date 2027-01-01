@@ -204,6 +204,61 @@ describe('optimizeTeam', { timeout: 30_000 }, () => {
     expect(team![0].weapon).toBe(2) // the strongest one, where it matters most
   })
 
+  it('ends with the same team, whatever the members wear now', async () => {
+    const all = [0, 1, 2, 3]
+    const teams: Team[] = []
+    for (const first of [0, 15, 45]) {
+      const p = problem({
+        weapons: [0, 1, 2].map((c) => [
+          all[(c + first) % 4],
+          ...all.filter((w) => w !== all[(c + first) % 4]),
+        ]),
+        start: [0, 5, 10].map((k) => [0, 1, 2, 3, 4].map((s) => first + k + s)),
+      })
+      teams.push((await optimizeTeam(p, simulate, { effort: 0.1 })).team!)
+    }
+    expect(teams[1]).toEqual(teams[0])
+    expect(teams[2]).toEqual(teams[0])
+  })
+
+  it('does not depend on the order in which the simulations end', async () => {
+    let n = 1
+    const late: typeof simulate = async (...args) => {
+      n = (n * 48271) % 2147483647
+      for (let k = n % 7; k > 0; k--) await Promise.resolve()
+      return simulate(...args)
+    }
+    const a = await optimizeTeam(problem(), simulate, { effort: 0.1 })
+    for (let k = 0; k < 3; k++) {
+      const b = await optimizeTeam(problem(), late, { effort: 0.1 })
+      expect(b.team).toEqual(a.team)
+      expect(b.runs).toBe(a.runs)
+    }
+  })
+
+  it('keeps to the chosen sets', async () => {
+    const sets: Problem['sets'] = [
+      { four: [2, 3], two: [] },
+      { four: [], two: [0, 1, 3] },
+      undefined,
+    ]
+    const p = problem({ sets })
+    const { team } = await optimizeTeam(p, simulate, { effort: 0.1 })
+    const count = (c: number, s: number) =>
+      team![c].pieces.filter((i) => p.pieces[i].set === s).length
+    expect(Math.max(count(0, 2), count(0, 3))).toBeGreaterThanOrEqual(4)
+    expect([0, 1, 3].filter((s) => count(1, s) >= 2).length).toBe(2)
+
+    // a set without pieces
+    const none = await optimizeTeam(
+      problem({ sets: [{ four: [-1], two: [] }, undefined, undefined] }),
+      simulate,
+      { effort: 0.1 }
+    )
+    expect(none.team).toBeUndefined()
+    expect(none.unmet).toEqual([0])
+  })
+
   it('returns the best team so far when stopped', async () => {
     let stopped = false
     const seen: Progress[] = []

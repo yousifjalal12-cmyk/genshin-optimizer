@@ -12,6 +12,23 @@ const LUNAR_CHARGED = 32
 const LUNAR_BLOOM = 33
 const NONE = 0
 
+const emptySample: ParsedSample = {
+  team: ['klee'],
+  endFrame: 600,
+  actions: [],
+  hits: [],
+  swaps: [],
+  statuses: [],
+  energy: [[]],
+  energySources: [{}],
+  maxEnergy: [60],
+  bursts: [],
+  notReady: [],
+  applications: [],
+  loops: [0],
+  steps: [],
+}
+
 /** one character, one loop: [action, first frame]; hits: [name, attack tag, frame it was made] */
 function run(
   list: [RotStep['action'], number][],
@@ -26,7 +43,7 @@ function run(
     repeat: 1,
   }))
   const sample: ParsedSample = {
-    team: ['klee'],
+    ...emptySample,
     endFrame,
     actions: list.map(([action, start], i) => ({
       member: 0,
@@ -50,15 +67,6 @@ function run(
         source,
       })
     ),
-    swaps: [],
-    statuses: [],
-    energy: [[]],
-    energySources: [{}],
-    maxEnergy: [60],
-    bursts: [],
-    notReady: [],
-    applications: [],
-    loops: [0],
     steps: list.map((_, index) => ({
       loop: 0,
       index,
@@ -208,4 +216,45 @@ describe('the step a hit belongs to', () => {
   it('does not exist for the damage of a reaction', () => {
     expect(run([['attack', 0]], [['overload', OVERLOAD, 5]])).toEqual([[]])
   })
+})
+
+it('leaves the waiting of a later step out of the time, also past a skipped step', () => {
+  // attack at 0, a burst that is left out, 90 frames of waiting for the E at 120
+  const steps: RotStep[] = (['attack', 'burst', 'skill'] as const).map(
+    (action, i) => ({
+      id: `${i}`,
+      teamCharId: 'a',
+      action,
+      params: {},
+      repeat: 1,
+      skipIfNotReady: action === 'burst',
+    })
+  )
+  const span = (action: string, start: number, end: number) => ({
+    member: 0,
+    action,
+    label: action,
+    start,
+    end,
+  })
+  const notes = stepNotes(
+    {
+      ...emptySample,
+      actions: [span('attack', 0, 120), span('skill', 120, 150)],
+      notReady: Array.from({ length: 90 }, (_, i) => ({
+        member: 0,
+        frame: 30 + i,
+        msg: 'could not execute skill; action not ready',
+      })),
+      steps: [
+        { loop: 0, index: 0, actions: 0, notReady: 0 },
+        { loop: 0, index: 1, actions: 1, notReady: 0 },
+        { loop: 0, index: 2, actions: 1, notReady: 0 },
+      ],
+    },
+    steps
+  )
+  expect(notes.map((n) => n?.frames)).toEqual([30, 0, 30])
+  expect(notes.map((n) => n?.waited)).toEqual([0, 0, 90])
+  expect(notes.map((n) => n?.skipped)).toEqual([0, 1, 0])
 })

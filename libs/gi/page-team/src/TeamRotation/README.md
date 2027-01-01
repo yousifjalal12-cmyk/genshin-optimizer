@@ -85,12 +85,19 @@ the whole rotation:
 
 1. measure: simulate how every member's damage reacts to each member's stats, sets and weapons.
    Energy Recharge gets a curve of its own; everything else is measured with energy to spare
-2. explore: simulated annealing over the inventory with those measurements
+2. explore: simulated annealing over the inventory with those measurements. A bonus for the whole team
+   counts once, so the measurements never hand such a set over to another member: every way to share
+   out the four-piece sets of the team is tried on its own
 3. compare: simulate the promising teams, more seeds for the better ones, then change the best ones
    piece by piece as long as the simulator likes it; repeat around the best
 4. decide: the best teams again with 128 seeds instead of 32. A burst that lacks energy in a few
    rotations out of a hundred only shows there, so this stage also offers every member loadouts with
    more Energy Recharge and with other sets
+
+The search begins with a team that does not depend on what the members wear now, so the same inventory
+and rotation give the same result. The current builds are compared with it at the end, and the search
+goes on from them if they are better. It is a search, not a proof: the real maximum can be slightly
+higher. Each member can be kept to chosen sets (`OptimizerSettings.sets`), which also makes it shorter.
 
 The measurements only choose what to try. Teams are compared by simulations with the same seeds and
 average crits, so luck does not decide; the DPS shown by Run has rolled crits.

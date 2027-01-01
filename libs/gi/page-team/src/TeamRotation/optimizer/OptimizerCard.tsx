@@ -10,6 +10,8 @@ import {
 import { CardThemed } from '@genshin-optimizer/common/ui'
 import { objKeyMap } from '@genshin-optimizer/common/util'
 import {
+  type ArtifactSetKey,
+  allArtifactSetKeys,
   allArtifactSlotKeys,
   charKeyToLocGenderedCharKey,
   type LocationKey,
@@ -24,6 +26,7 @@ import {
 import { StatIcon } from '@genshin-optimizer/gi/svgicons'
 import {
   ArtifactCardPico,
+  ArtifactSetMultiAutocomplete,
   CharacterName,
   CharIconSide,
   DataContext,
@@ -54,12 +57,19 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material'
-import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import { useTranslation } from 'react-i18next'
 import OptimizationTargetEditorList from '../../CharacterDisplay/Tabs/TabOptimize/Components/OptimizationTargetEditorList'
 import { fmt, SLOT_COLORS } from '../Charts'
 import type { GcMember, GcTeam } from '../gcsim/config'
-import type { RotationDoc } from '../types'
+import type { RotationDoc, SetWish } from '../types'
 import { activeFilters, filtersOf, teamLimits, teamStats } from './limits'
 import { openPool, type Pool, poolSimulator, poolSize } from './pool'
 import { type TeamProblem, teamProblem } from './problem'
@@ -117,14 +127,24 @@ export default function OptimizerCard({
   const database = useDatabase()
   const { gender } = useDBMeta()
   const [threads] = useNumWorkers()
+  const arts = useDataManagerValues(database.arts)
+  /** label in the lists of sets: how many pieces there are */
+  const setTotals = useMemo(() => {
+    const n = objKeyMap(allArtifactSetKeys, () => 0)
+    for (const a of arts) n[a.setKey]++
+    return objKeyMap(allArtifactSetKeys, (k) => `${n[k]}`)
+  }, [arts])
   const members = gcTeam.members
   const settings = doc.optimizer ?? {}
   const set = (p: RotationDoc['optimizer']) =>
     update({ optimizer: { ...settings, ...p } })
 
+  const hasSets = ({ teamCharId: id }: GcMember) =>
+    !!(settings.sets?.[id]?.four?.length || settings.sets?.[id]?.two?.length)
   const [showMinimums, setShowMinimums] = useState(() =>
     members.some(
       (m) =>
+        hasSets(m) ||
         Object.keys(activeFilters(filtersOf(database, m.teamCharId))).length
     )
   )
@@ -177,6 +197,7 @@ export default function OptimizerCard({
       const tp = teamProblem(database, teamId, doc, gcTeam, {
         weapons: !!settings.weapons,
         keepTeams,
+        sets: settings.sets,
       })
       tp.problem.limits = teamLimits(database, teamId, gender, members, tp)
       me.pool = await openPool(poolSize(threads), tp.config)
@@ -414,6 +435,12 @@ export default function OptimizerCard({
                     teamCalc={teamCalc}
                     disabled={running}
                     onChange={() => setNewMinimums(true)}
+                    setTotals={setTotals}
+                    wish={settings.sets?.[m.teamCharId] ?? {}}
+                    setWish={(w) => {
+                      set({ sets: { ...settings.sets, [m.teamCharId]: w } })
+                      setNewMinimums(true)
+                    }}
                   />
                 )
             )}
@@ -507,6 +534,15 @@ export default function OptimizerCard({
                 color={found.best >= found.start ? 'success' : 'warning'}
                 label={gain(found.start, found.best)}
               />
+              {found.best < found.start && (
+                <Typography
+                  variant="body2"
+                  sx={{ flexBasis: '100%' }}
+                  dir={dir}
+                >
+                  {t('optimizer.weaker')}
+                </Typography>
+              )}
               {(found.config !== config || newMinimums) && (
                 <Chip
                   size="small"
@@ -576,12 +612,18 @@ function MemberMinimums({
   teamCalc,
   disabled,
   onChange,
+  setTotals,
+  wish,
+  setWish,
 }: {
   member: GcMember
   color: string
   teamCalc: TeamData
   disabled: boolean
   onChange: () => void
+  setTotals: Record<ArtifactSetKey, string>
+  wish: SetWish
+  setWish: (w: SetWish) => void
 }) {
   const { t, i18n } = useTranslation(NS)
   const database = useDatabase()
@@ -641,6 +683,34 @@ function MemberMinimums({
           />
         </Box>
       </DataContext.Provider>
+      <Box
+        // the lists cannot be disabled on their own
+        sx={{
+          display: 'grid',
+          gap: 1,
+          mt: 1,
+          ...(disabled && { opacity: 0.5, pointerEvents: 'none' }),
+          gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' },
+        }}
+      >
+        {(['four', 'two'] as const).map((k) => (
+          <Box key={k} sx={{ minWidth: 0 }}>
+            <Typography
+              variant="caption"
+              component="div"
+              sx={{ mb: 0.5 }}
+              dir={i18n.dir()}
+            >
+              {t(`optimizer.sets.${k}`)}
+            </Typography>
+            <ArtifactSetMultiAutocomplete
+              artSetKeys={wish[k] ?? []}
+              setArtSetKeys={(keys) => setWish({ ...wish, [k]: keys })}
+              totals={setTotals}
+            />
+          </Box>
+        ))}
+      </Box>
     </MemberBox>
   )
 }

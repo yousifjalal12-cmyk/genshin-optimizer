@@ -60,6 +60,35 @@ export interface Problem {
    * they have in `team`
    */
   limits?: (team: Team) => ((l: Loadout) => number)[]
+  /** per member: the artifact sets it has to wear, undefined = any */
+  sets?: (SetChoice | undefined)[]
+}
+/** four pieces of one of `four`, or two pieces each of two of `two` (of the only one, if it is one) */
+export interface SetChoice {
+  four: number[]
+  two: number[]
+}
+/** pieces a loadout is away from the sets it has to wear */
+export function setsMissing(
+  pieces: Piece[],
+  choice: SetChoice | undefined,
+  l: Loadout
+): number {
+  if (!choice) return 0
+  const count = (s: number) => {
+    let k = 0
+    for (const i of l.pieces) if (i >= 0 && pieces[i].set === s) k++
+    return k
+  }
+  let least = 5
+  for (const s of choice.four) least = Math.min(least, 4 - count(s))
+  if (choice.two.length) {
+    const lack = choice.two
+      .map((s) => Math.max(0, 2 - count(s)))
+      .sort((a, b) => a - b)
+    least = Math.min(least, lack[0] + (lack[1] ?? 0))
+  }
+  return Math.max(0, least)
 }
 export interface Loadout {
   weapon: number
@@ -269,6 +298,7 @@ interface Model {
 }
 
 const ONES = [1, 1, 1, 1]
+const NONE = [-1, -1, -1, -1, -1]
 const ratio = (a: number[], b: number[]) =>
   a.map((v, i) => (b[i] > 0 ? v / b[i] : 1))
 
@@ -290,9 +320,23 @@ export async function optimizeTeam(
     }
     s[a.slot].push(i)
   })
+  // in an order that does not depend on what the team wears now
+  const arms = p.weapons.map((w) => [...new Set(w)].sort((a, b) => a - b))
+  const canWear = (c: number, s: number, k: 2 | 4) =>
+    !p.sets?.[c] || p.sets[c][k === 4 ? 'four' : 'two'].includes(s)
+  /** everything a team has to respect: minimum stats and sets */
+  const limits: Problem['limits'] = p.sets?.some((x) => x)
+    ? (t) => {
+        const below = p.limits?.(t)
+        return members.map(
+          (c) => (l) =>
+            (below?.[c](l) ?? 0) + 0.1 * setsMissing(p.pieces, p.sets![c], l)
+        )
+      }
+    : p.limits
   const slotsOf = (s: number) => bySet.get(s)!.filter((l) => l.length).length
   const stopped = () => !!o.stopped?.()
-  const rounds = o.maxRounds ?? 6
+  const rounds = o.maxRounds ?? 8
   const effort = o.effort ?? 1
   let runs = 0
 
@@ -366,18 +410,23 @@ export async function optimizeTeam(
     (once(t.map((l) => l.weapon)) || p.weapons.every((w) => w.length < 2))
   /** members below one of their minimum stats */
   const lacking = (t: Team) =>
-    (p.limits?.(t) ?? []).flatMap((below, c) => (below(t[c]) > 0 ? c : []))
+    (limits?.(t) ?? []).flatMap((below, c) => (below(t[c]) > 0 ? c : []))
   const allowed = (t: Team) => distinct(t) && !lacking(t).length
-  let best: Team | undefined = allowed(start) ? start : undefined
-  let bestDps = best ? startDps : 0
+  const startAllowed = allowed(start)
+  // the current team stays out of the search until the end: two different
+  // current teams have to lead to the same result
+  let best: Team | undefined
+  let bestDps = 0
   let progress = 0
   const report = (x: number) => {
     progress = Math.max(progress, Math.min(0.99, x))
+    const now = startAllowed && startDps > bestDps
+    const team = now ? start : best
     o.onProgress?.({
       done: progress,
       start: startDps,
-      best: best && bestDps,
-      team: best && copyTeam(best),
+      best: team && (now ? startDps : bestDps),
+      team: team && copyTeam(team),
     })
   }
   report(0.01)
@@ -395,11 +444,11 @@ export async function optimizeTeam(
   function filled(t: Team): Team {
     const out = copyTeam(t)
     const used = new Set<number>([-1])
-    const arms = new Set<number>()
+    const taken = new Set<number>()
     out.forEach((l, c) => {
-      if (arms.has(l.weapon))
-        l.weapon = p.weapons[c].find((w) => !arms.has(w)) ?? l.weapon
-      arms.add(l.weapon)
+      if (taken.has(l.weapon))
+        l.weapon = arms[c].find((w) => !taken.has(w)) ?? l.weapon
+      taken.add(l.weapon)
       l.pieces.forEach((i, s) => {
         if (used.has(i)) l.pieces[s] = -1
         else used.add(i)
@@ -418,6 +467,33 @@ export async function optimizeTeam(
           used.add(l.pieces[s])
         }
     return out
+  }
+
+  /** a team to begin with that does not depend on the current one */
+  function neutral(): Team {
+    const used = new Set<number>()
+    const held = new Set<number>()
+    const worth = (i: number) => sum(p.pieces[i].stats.slice(6))
+    const t = members.map((c): Loadout => {
+      const weapon = arms[c].find((w) => !held.has(w)) ?? arms[c][0]
+      held.add(weapon)
+      const { four = [], two = [] } = p.sets?.[c] ?? {}
+      const wanted = four.length
+        ? [four[0], four[0], four[0], four[0]]
+        : two.slice(0, 2).flatMap((x) => [x, x])
+      const pieces = [-1, -1, -1, -1, -1]
+      for (const set of wanted) {
+        const free = (bySet.get(set) ?? [])
+          .flatMap((l, k) => (pieces[k] < 0 ? l : []))
+          .filter((i) => !used.has(i))
+        if (!free.length) continue
+        const i = free.reduce((a, b) => (worth(b) > worth(a) ? b : a))
+        pieces[p.pieces[i].slot] = i
+        used.add(i)
+      }
+      return { weapon, pieces }
+    })
+    return filled(t)
   }
 
   // ---- 1. measure --------------------------------------------------------
@@ -610,10 +686,12 @@ export async function optimizeTeam(
         for (let d = 0; d < DIMS; d++)
           if (d !== CR && d !== CD && d !== ER) jobs.push(stat(d))
         for (const s of bySet.keys()) {
-          if (slotsOf(s) >= 2 && (first || two.has(s))) jobs.push(bonus(s, 2))
-          if (slotsOf(s) >= 4 && (first || four.has(s))) jobs.push(bonus(s, 4))
+          if (slotsOf(s) >= 2 && ((first && canWear(c, s, 2)) || two.has(s)))
+            jobs.push(bonus(s, 2))
+          if (slotsOf(s) >= 4 && ((first && canWear(c, s, 4)) || four.has(s)))
+            jobs.push(bonus(s, 4))
         }
-        for (const w of p.weapons[c])
+        for (const w of arms[c])
           jobs.push(
             (w === sims[c].weapon
               ? Promise.resolve(at0)
@@ -624,6 +702,14 @@ export async function optimizeTeam(
             })
           )
         await Promise.all(jobs)
+        // the simulations end in any order; ties and rounding must not depend on it
+        factors.sort((a, b) => a.of - b.of || a.dim - b.dim)
+        crits.sort((a, b) => a.of - b.of)
+        const sorted = <T>(m: Map<number, T>) =>
+          new Map([...m].sort((a, b) => a[0] - b[0]))
+        mem.two = sorted(mem.two)
+        mem.four = sorted(mem.four)
+        mem.weapon = sorted(mem.weapon)
         const setNorm = ONES.slice()
         for (const [s, k] of sims[c].sets) {
           const r = (k === 4 ? mem.four : mem.two).get(s)
@@ -678,10 +764,8 @@ export async function optimizeTeam(
     }
     const energy2 = m.members.map((x) => perSet(x.energy.two))
     const energy4 = m.members.map((x) => perSet(x.energy.four))
-    // small cost per moved piece: no reshuffling for nothing
-    const home = start.map((l) => new Set(l.pieces))
-    const cost = (c: number, i: number) =>
-      i < 0 || home[c].has(i) ? 0 : p.pieces[i].taken ? 4e-4 : 2e-4
+    // small cost for taking a piece from a character outside the team
+    const cost = Float64Array.from(p.pieces, (a) => (a.taken ? 4e-4 : 0))
 
     const dims = m.members.map((q) => {
       const d = new Set(q.factors.map((f) => f.dim))
@@ -692,7 +776,7 @@ export async function optimizeTeam(
      * damage ratio of each member caused by member c's equipment -> out[c*N..];
      * returns the Energy Recharge of that equipment
      */
-    const below = p.limits?.(center)
+    const below = limits?.(center)
     const CELLS_G = N * N + (below ? N : 0)
     const x = new Float64Array(DIMS)
     const evalMember = (
@@ -713,7 +797,7 @@ export async function optimizeTeam(
         if (i < 0) continue
         const q = i * DIMS
         for (let k = 0; k < ds.length; k++) x[ds[k]] += v[q + ds[k]]
-        extra -= cost(c, i)
+        extra -= cost[i]
       }
       const w = mm.weapon.get(weapon) ?? ONES
       // Energy Recharge that does not come from the pieces counts like theirs
@@ -801,10 +885,11 @@ export async function optimizeTeam(
         )
       return r
     })
-    const worth = (r: Map<number, number[]>) =>
-      [...r]
+    const worth = (c: number, k: 2 | 4) =>
+      [...(k === 4 ? m.members[c].four : m.members[c].two)]
+        .filter(([s]) => canWear(c, s, k))
         .map(([s, v]) => [s, sum(v.map((y, j) => y * m.dps[j]))] as const)
-        .filter(([, v]) => v > sum(m.dps) * 1.0005)
+        .filter(([, v]) => p.sets?.[c] || v > sum(m.dps) * 1.0005)
         .sort((a, b) => b[1] - a[1])
         .slice(0, 14)
         .map(([s]) => s)
@@ -879,12 +964,16 @@ export async function optimizeTeam(
           )
       })
       return list
+        .filter(
+          (q) =>
+            !setsMissing(p.pieces, p.sets?.[c], { weapon: 0, pieces: q.wear })
+        )
         .sort((x, y) => y.v - x.v)
         .slice(0, count)
         .map((q) => [q.sets, q.wear] as const)
     }
-    const good4 = m.members.map((q) => worth(q.four))
-    const good2 = m.members.map((q) => worth(q.two))
+    const good4 = members.map((c) => worth(c, 4))
+    const good2 = members.map((c) => worth(c, 2))
 
     interface Found {
       team: Team
@@ -969,17 +1058,21 @@ export async function optimizeTeam(
       c: number
       sets: [set: number, count: number][]
       weapon?: number
+      /** sets it must not wear four pieces of */
+      not?: number[]
     }
-    const keeps = ({ c, sets, weapon }: Fixed) =>
+    const worn = (c: number, set: number) => {
+      let k = 0
+      for (const i of pieces[c]) if (i >= 0 && setOf[i] === set) k++
+      return k
+    }
+    const keeps = ({ c, sets, weapon, not }: Fixed) =>
       (weapon === undefined || weapons[c] === weapon) &&
-      sets.every(([set, count]) => {
-        let k = 0
-        for (const i of pieces[c]) if (i >= 0 && setOf[i] === set) k++
-        return k >= count
-      })
+      sets.every(([set, count]) => worn(c, set) >= count) &&
+      !not?.some((set) => worn(c, set) > 3)
     let last = performance.now()
     /** simulated annealing from the loaded team; returns the best team it saw */
-    async function anneal(steps: number, hot: number, fixed?: Fixed) {
+    async function anneal(steps: number, hot: number, fixed?: Fixed[]) {
       let found: Found | undefined
       for (let k = 0; k < steps; k++) {
         if ((k & 2047) === 0 && performance.now() - last > 14) {
@@ -1017,19 +1110,19 @@ export async function optimizeTeam(
             put(c, s, l[s][(rnd() * rnd() * Math.min(6, l[s].length)) | 0])
             left--
           }
-        } else if (p.weapons[c].length > 1) {
-          const w = p.weapons[c][(rnd() * p.weapons[c].length) | 0]
+        } else if (arms[c].length > 1) {
+          const w = arms[c][(rnd() * arms[c].length) | 0]
           if (w === weapons[c]) continue
           wC2 = weapons.indexOf(w)
           // another member may take the old one only if it fits
-          if (wC2 >= 0 && !p.weapons[wC2].includes(weapons[c])) continue
+          if (wC2 >= 0 && !arms[wC2].includes(weapons[c])) continue
           wOld = weapons[c]
           weapons[c] = w
           if (wC2 >= 0) weapons[wC2] = wOld
         } else continue
         if (!undo.length && wOld < 0) continue
         let v = -1
-        if (!fixed || keeps(fixed)) {
+        if (!fixed || fixed.every(keeps)) {
           g2.set(g)
           let mask = 0
           for (let q = 0; q < undo.length; q += 3) mask |= 1 << undo[q]
@@ -1124,8 +1217,8 @@ export async function optimizeTeam(
             for (let q = 0; q < (l4 === good4[c] ? 4 : 2); q++)
               change((from + q) % 5, l[(from + q) % 5])
           }
-          if (p.weapons[c].length > 1 && rnd() < 0.05) {
-            const w = p.weapons[c][(rnd() * p.weapons[c].length) | 0]
+          if (arms[c].length > 1 && rnd() < 0.05) {
+            const w = arms[c][(rnd() * arms[c].length) | 0]
             if (!weapons.includes(w)) weapons[c] = w
           }
           if (!undo.length && weapons[c] === wOld) continue
@@ -1184,25 +1277,73 @@ export async function optimizeTeam(
         cur = load(
           pieces.map((a, q) => ({ weapon: weapons[q], pieces: a.slice() }))
         )
-        const f = await anneal(steps >> 4, 0.01, { c, sets })
+        const f = await anneal(steps >> 4, 0.01, [{ c, sets }])
         if (f) others.push(f)
       }
-      const arms = p.weapons[c]
+      const ways = arms[c]
         .filter((w) => w !== center[c].weapon)
         .map((w) => ({ w, v: share(m.members[c].weapon.get(w) ?? ONES) }))
         .sort((a, b) => b.v - a.v)
-      for (const { w } of arms.slice(0, 5)) {
+      for (const { w } of ways.slice(0, 5)) {
         const t = copyTeam(center)
         const o = t.findIndex((l) => l.weapon === w)
         if (o >= 0) {
-          if (!p.weapons[o].includes(t[c].weapon)) continue
+          if (!arms[o].includes(t[c].weapon)) continue
           t[o].weapon = t[c].weapon
         }
         t[c].weapon = w
         cur = load(t)
-        const f = await anneal(steps >> 4, 0.01, { c, sets: [], weapon: w })
+        const f = await anneal(steps >> 4, 0.01, [{ c, sets: [], weapon: w }])
         if (f) others.push(f)
       }
+    }
+    // A bonus for the whole team (Deepwood, Silken Moon) counts once, so the
+    // measurements see nothing in a second wearer and never hand it over. Every
+    // other way to share out the four-piece sets of the team gets its chance;
+    // who ends up without one is free to wear anything.
+    const owned = center.map(
+      (l) => simMember(p, l).sets.find(([, k]) => k === 4)?.[0]
+    )
+    const shared: Found[] = []
+    const wearers = members.filter((c) => owned[c] !== undefined)
+    const ways = (k: number, who: number[]): number[][] =>
+      k === wearers.length
+        ? [who]
+        : members.flatMap((c) =>
+            who.includes(c) || !canWear(c, owned[wearers[k]]!, 4)
+              ? []
+              : ways(k + 1, [...who, c])
+          )
+    for (const who of steps ? ways(0, []) : []) {
+      if (stopped()) break
+      if (who.every((c, k) => owned[c] === owned[wearers[k]])) continue
+      const t = copyTeam(center)
+      const fixed: Fixed[] = who.map((c, k) => {
+        t[c].pieces = center[wearers[k]].pieces.slice()
+        return { c, sets: [[owned[wearers[k]]!, 4]] }
+      })
+      load(t.map((l, c) => (who.includes(c) ? l : { ...l, pieces: NONE })))
+      undo.length = 0
+      for (const c of members) {
+        if (who.includes(c)) continue
+        // the measurements would give it a set again that now does nothing
+        fixed.push({ c, sets: [], not: owned.filter((x) => x !== undefined) })
+        const wear = combinations(c, 12).find(
+          ([sets]) => !sets.some(([x]) => owned.includes(x))
+        )?.[1]
+        for (let q = 0; q < 5; q++) {
+          // pieces nobody has: first those of the sets, then any
+          const i = [wear?.[q] ?? -1, ...ranked[c][q]].find(
+            (x) => x >= 0 && user[x] < 0
+          )
+          if (i !== undefined) put(c, q, i)
+        }
+      }
+      cur = load(
+        pieces.map((x, q) => ({ weapon: weapons[q], pieces: x.slice() }))
+      )
+      const f = await anneal(steps >> 4, 0.01, fixed)
+      if (f) shared.push(f)
     }
     const top = [...styles.values()].sort((a, b) => b.v - a.v)
     // close variants of the best ones: one piece or weapon different
@@ -1235,9 +1376,9 @@ export async function optimizeTeam(
             revert()
           }
         const own = weapons[c]
-        for (const w of p.weapons[c]) {
+        for (const w of arms[c]) {
           const other = weapons.indexOf(w)
-          if (other >= 0 && (other === c || !p.weapons[other].includes(own)))
+          if (other >= 0 && (other === c || !arms[other].includes(own)))
             continue
           weapons[c] = w
           if (other >= 0) weapons[other] = own
@@ -1253,9 +1394,11 @@ export async function optimizeTeam(
     return {
       styles: top,
       others,
+      shared,
       near,
       solo,
-      unmet: top.length || others.length ? [] : closest.members,
+      unmet:
+        top.length || others.length || shared.length ? [] : closest.members,
     }
   }
 
@@ -1354,15 +1497,15 @@ export async function optimizeTeam(
   const steps = Math.round(260000 * effort)
   const tried = new Set<string>()
   let unmet: number[] = []
-  let center = filled(start)
-  async function search() {
+  let center = neutral()
+  async function explored(seed: number) {
     for (let r = 0, idle = 0; r < rounds && !stopped(); r++) {
       // most searches need two rounds: each one gets half of the bar that is left
       const at = (x: number) => report(0.7 * (1 - 0.5 ** r * (1 - x / 2)))
       const m = await measure(center)
       if (stopped()) break
       at(0.3)
-      const found = await explore(m, center, (o.seed ?? 0) + 1 + r, steps)
+      const found = await explore(m, center, (o.seed ?? 0) + seed + r, steps)
       at(0.5)
       unmet = found.unmet
       const teams = [
@@ -1389,10 +1532,26 @@ export async function optimizeTeam(
           return !styles.has(k) && !!styles.add(k)
         }
       )
-      for (const [i, { team }] of starts.slice(0, 3).entries()) {
+      // the measurements know little about these: the best ones always count
+      const shared = await rate(
+        teamsOf(
+          await rate(
+            found.shared.map((f) => f.team),
+            seedsTo(2),
+            8
+          )
+        ),
+        seedsTo(8),
+        2
+      )
+      const picked = [
+        ...starts.slice(0, 3),
+        ...shared.filter((q) => !tried.has(styleKey(p, q.team))),
+      ]
+      for (const [i, { team }] of picked.entries()) {
         if (stopped()) break
         await polish(m, team)
-        at(0.65 + i * 0.15)
+        at(0.5 + ((i + 1) / picked.length) * 0.45)
       }
       if (best && bestDps > before * 1.0005) {
         center = best
@@ -1400,9 +1559,22 @@ export async function optimizeTeam(
         continue
       }
       // nothing better from here: measure around a good team with other sets
-      const next = starts.find((q) => !tried.has(styleKey(p, q.team)))
-      if (!next || ++idle > 1) break
-      center = next.team
+      const next = [...shared.slice(0, idle ? 0 : 1), ...starts].find(
+        (q) => !tried.has(styleKey(p, q.team))
+      )
+      if (++idle > 2) break
+      // the last one around the best team again: the annealing goes another way
+      center = (idle < 2 && next?.team) || (best ?? center)
+    }
+  }
+  async function search() {
+    await explored(1)
+    // the current team may be better than all of that: then go on from there
+    if (startAllowed && startDps > bestDps && !stopped()) {
+      best = start
+      bestDps = startDps
+      center = filled(start)
+      await explored(1 + rounds)
     }
     if (best && !stopped()) await decide(best)
   }
@@ -1416,7 +1588,7 @@ export async function optimizeTeam(
     const exact = await dpsOf(start, seedsTo(LAST))
     const [top] = await rate(
       // the current team, too: 32 seeds may have flattered the others
-      [first, ...teamsOf(good), ...(allowed(start) ? [start] : [])],
+      [first, ...teamsOf(good), ...(startAllowed ? [start] : [])],
       seedsTo(LAST),
       1
     )
@@ -1436,6 +1608,10 @@ export async function optimizeTeam(
   } catch (e) {
     // the engines are gone after a stop: what was found so far still counts
     if (!stopped()) throw e
+  }
+  if (startAllowed && startDps > bestDps) {
+    best = start
+    bestDps = startDps
   }
   report(1)
   return {

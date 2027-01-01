@@ -265,14 +265,17 @@ export function stepNotes(
     const other = step.action === 'charge' && actions.length > 0
     note.asked += asked
     note.skipped += asked - Math.min(asked, done || (other ? asked : 0))
-    if (actions.length)
-      note.frames +=
-        actions[actions.length - 1].end -
-        actions[0].start -
-        // the next step's waiting is not this one's time
-        (next
-          ? (s.steps[k + 2]?.notReady ?? s.notReady.length) - next.notReady
-          : 0)
+    if (!actions.length) return
+    // an action ends when the next one begins, but the waiting for that is not this step's time;
+    // steps that were left out have no action
+    let after = k + 1
+    while (s.steps[after + 1]?.actions === until) after++
+    note.frames +=
+      actions[actions.length - 1].end -
+      actions[0].start -
+      (next
+        ? (s.steps[after + 1]?.notReady ?? s.notReady.length) - next.notReady
+        : 0)
   })
   hitActions(s).forEach((a, i) => {
     const note = a === undefined ? undefined : notes[markOf[a]]

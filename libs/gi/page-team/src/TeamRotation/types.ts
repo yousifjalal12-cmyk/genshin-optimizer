@@ -6,6 +6,7 @@
  * (characters, weapons, artifact sets — with their stacking/refresh/duration
  * rules) come from gcsim's TC-validated implementation, not from this file.
  */
+import type { ArtifactSetKey } from '@genshin-optimizer/gi/consts'
 
 /** gcsim action keywords */
 export type GcAction =
@@ -87,6 +88,14 @@ export interface OptimizerSettings {
   weapons?: boolean
   /** ids of the teams whose artifacts and weapons stay untouched */
   keepTeams?: string[]
+  /** by team member id: the artifact sets the character has to wear, empty = any */
+  sets?: Record<string, SetWish>
+}
+export interface SetWish {
+  /** four pieces of one of these */
+  four?: ArtifactSetKey[]
+  /** two pieces each of two of these */
+  two?: ArtifactSetKey[]
 }
 
 export type EnemyPreset = 'normal' | 'boss' | 'two'

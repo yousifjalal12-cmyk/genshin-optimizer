@@ -4,6 +4,7 @@
  */
 import { toDecimal } from '@genshin-optimizer/common/util'
 import {
+  type ArtifactSetKey,
   allArtifactSetKeys,
   allArtifactSlotKeys,
   type CharacterKey,
@@ -26,7 +27,7 @@ import {
   statsLine,
   weaponLine,
 } from '../gcsim/config'
-import type { RotationDoc } from '../types'
+import type { OptimizerSettings, RotationDoc } from '../types'
 import { type Loadout, type Problem, type SimMember, STATS } from './search'
 
 export interface TeamProblem {
@@ -48,6 +49,8 @@ export interface ProblemOptions {
   weapons: boolean
   /** GO teams whose artifacts and weapons stay with their characters */
   keepTeams: string[]
+  /** by team member id: sets the character has to wear */
+  sets?: OptimizerSettings['sets']
 }
 
 const GO_KEYS = STATS.map(
@@ -126,16 +129,31 @@ export function teamProblem(
   const artifactIds = arts.map((a) => a.id)
   const index = new Map(artifactIds.map((id, i) => [id, i]))
 
-  const weaponIds: string[] = []
+  // the best ones first; the order must not depend on who uses which weapon now,
+  // or the search would end differently (only equal ones: those of the team first)
+  const inUse = new Set(
+    loadouts.map((l) => database.teams.getLoadoutWeaponId(l))
+  )
+  const allWeapons = database.weapons.values
+    .map((w) => ({ w, rarity: getWeaponStat(w.key).rarity }))
+    .sort(
+      (a, b) =>
+        b.rarity - a.rarity ||
+        b.w.level - a.w.level ||
+        b.w.refinement - a.w.refinement ||
+        a.w.key.localeCompare(b.w.key) ||
+        +inUse.has(b.w.id) - +inUse.has(a.w.id)
+    )
+    .map(({ w }) => w)
+  const weaponIds: string[] = options.weapons ? allWeapons.map((w) => w.id) : []
   const lines: string[][] = [] // [member][weapon]
   const types = members.map((m) => getCharStat(m.key).weaponType)
   const weapons = members.map((m, c) => {
     const type = types[c]
     const current = database.teams.getLoadoutWeaponId(loadouts[c])
     const list = options.weapons
-      ? database.weapons.values.filter(
+      ? allWeapons.filter(
           (w) =>
-            w.id !== current &&
             getWeaponStat(w.key).weaponType === type &&
             isGcWeapon(w.key) &&
             free(w.id, m.key)
@@ -152,7 +170,8 @@ export function teamProblem(
           copies.set(line, n)
           return n <= types.filter((x) => x === type).length
         })
-        .map((w) => w.id),
+        .map((w) => w.id)
+        .filter((id) => id !== current),
     ]
     return ids.map((id) => {
       let i = weaponIds.indexOf(id)
@@ -161,6 +180,15 @@ export function teamProblem(
       ;(lines[c] ??= [])[i] = w ? weaponLine(m.gc, w) : m.lines!.weapon
       return i
     })
+  })
+
+  const setsOf = (keys: ArtifactSetKey[] = []) =>
+    keys.map((k) => sets.indexOf(k))
+  const wishes = members.map((m) => {
+    const { four = [], two = [] } = options.sets?.[m.teamCharId] ?? {}
+    return four.length || two.length
+      ? { four: setsOf(four), two: setsOf(two) }
+      : undefined
   })
 
   const docFor = (d: RotationDoc, weapons: number[]): RotationDoc => {
@@ -191,6 +219,7 @@ export function teamProblem(
         taken: !!a.location && !teamLocs.has(a.location),
       })),
       weapons,
+      sets: wishes.some((w) => w) ? wishes : undefined,
       start: loadouts.map((l) => {
         const ids = database.teams.getLoadoutArtifactIds(l)
         return allArtifactSlotKeys.map((s) => index.get(ids[s] ?? '') ?? -1)

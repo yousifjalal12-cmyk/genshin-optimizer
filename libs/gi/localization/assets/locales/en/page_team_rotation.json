@@ -225,17 +225,17 @@
     "weapons": "Choose weapons too",
     "keep": "Keep the gear of these teams",
     "keepTip": "Artifacts and weapons these teams use are left to them, e.g. for the two Abyss halves.",
-    "minimums": "Minimum stats per character",
-    "minimumsTip": "Builds below a minimum are never offered. These are the stat constraints of each character’s Optimize tab, so they are shared with it.",
+    "minimums": "Minimum stats & sets per character",
+    "minimumsTip": "Builds below a minimum are never offered. The minimums are the stat constraints of each character’s Optimize tab, so they are shared with it. The sets count only for this team, and choosing them makes the search shorter.",
     "energyNow": "ER now {{er}}",
     "energy": "Energy Recharge",
     "needsSteps": "Add actions to the rotation first.",
     "tcBuild": "on a theorycraft build. The search uses real artifacts and starts from what the character wears; the theorycraft build stays saved.",
     "starting": "Starting the engines…",
-    "noneYet": "Searching… no team reaches all minimums yet",
+    "noneYet": "Searching… no team fits all minimums and sets yet",
     "soFar": "Searching… best so far: {{to}} DPS ({{gain}}, was {{from}})",
     "alreadyBest": "The artifacts this team uses now are already the best the search could find.",
-    "unmet": "No team reaches the minimum stats. Out of reach: {{names}}. Lower the minimum, or allow more artifacts and weapons.",
+    "unmet": "No team fits the minimum stats and the chosen sets. Out of reach: {{names}}. Lower the minimum, allow more sets, or allow more artifacts and weapons.",
     "stale": "Something changed since this search",
     "apply": "Apply to the team",
     "discard": "Discard",
@@ -243,7 +243,12 @@
     "applied": "Applied. The new builds are selected on this team.",
     "undo": "Undo",
     "buildName": "Best for {{team}}",
-    "buildDescription": "Made by the team optimizer in the Rotation tab."
+    "buildDescription": "Made by the team optimizer in the Rotation tab.",
+    "sets": {
+      "four": "4 pieces, one of these (empty = any)",
+      "two": "2 + 2 pieces, two of these (empty = any)"
+    },
+    "weaker": "The current team deals more, but it is not allowed: it misses a minimum stat or a chosen set, or uses gear of a team you keep. This is the strongest team found that fits."
   },
   "ready": {
     "title": "Ready teams",
