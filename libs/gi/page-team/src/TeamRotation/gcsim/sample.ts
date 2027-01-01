@@ -276,11 +276,13 @@ export function parseSample(raw: string): ParsedSample {
             max: num(d['max_energy']),
           })
           energy[ci].push({ frame: l.frame, energy: num(d['post_drain']) })
-        } else if (l.msg.startsWith('adding energy')) {
+        } else if (l.msg.startsWith('adding energy') || l.msg === 'particle') {
           energy[ci].push({ frame: l.frame, energy: num(d['post_recovery']) })
           const src = str(d['source']) || 'unknown'
           energySources[ci][src] =
-            (energySources[ci][src] ?? 0) + num(d["rec'd"])
+            (energySources[ci][src] ?? 0) +
+            // particles and orbs: with Energy Recharge
+            num(l.msg === 'particle' ? d['amt'] : d["rec'd"])
         }
         break
       }
